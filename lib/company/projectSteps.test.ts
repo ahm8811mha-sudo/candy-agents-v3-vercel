@@ -115,3 +115,11 @@ describe("step submit and approval", () => {
     expect(stepApprovers({ lead_agent: "khalid" }).has("noura")).toBe(false);
   });
 });
+
+describe("held steps", () => {
+  it("a step held by decision is never overdue", async () => {
+    const { isOverdueStep } = await import("./projectSteps");
+    expect(isOverdueStep({ status: "ON_HOLD", due_date: "2026-11-01", metadata: { heldBy: "sultan" } }, "2026-11-29")).toBe(false);
+    expect(isOverdueStep({ status: "IN_PROGRESS", due_date: "2026-11-01", metadata: {} }, "2026-11-29")).toBe(true);
+  });
+});

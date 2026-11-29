@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { addProjectStep, projectStepsReport, updateStepRouting } from "@/lib/company/projectSteps";
+import { addProjectStep, correctStep, projectStepsReport, updateStepRouting } from "@/lib/company/projectSteps";
+import { appendWorkEvent } from "@/lib/company/workEvents";
 import { isBridgeAgent } from "@/lib/company/agentBridge";
 import { notifyAgent, openProjectSpendStep, recordRelayedOwnerRejection, runProjectSweep } from "@/lib/company/projectStepsBridge";
 import { hydrateCompany } from "@/lib/company/hydrate";
@@ -51,6 +52,16 @@ const bodySchema = z.discriminatedUnion("action", [
     executionKind: z.enum(["INTERNAL", "REAL_WORLD"]).optional(),
     dueDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   }),
+  /** Correct a step's review record: revoke an approval recorded in error, hold or release the step by decision. */
+  z.object({
+    action: z.literal("correct_step"),
+    taskId: z.string().trim().min(3).max(160),
+    revokeApprovalBy: z.string().trim().min(3).max(40).optional(),
+    revokeNote: z.string().trim().min(5).max(600).optional(),
+    hold: z.object({ by: z.string().trim().min(3).max(40), note: z.string().trim().min(10).max(1000) }).optional(),
+    release: z.object({ by: z.string().trim().min(3).max(40), note: z.string().trim().min(5).max(1000) }).optional(),
+    actor: z.string().trim().min(2).max(80),
+  }),
   /** Add a no-spend step owned by one employee (idempotent by title within the project). */
   z.object({
     action: z.literal("add_step"),
@@ -93,6 +104,13 @@ export async function POST(req: NextRequest) {
     if (body.action === "update_step") {
       if (body.agentId && !isBridgeAgent(body.agentId)) throw new Error("موظف غير معروف.");
       return NextResponse.json({ ok: true, result: await updateStepRouting({ ...body, actor: "bridge-master" }) });
+    }
+    if (body.action === "correct_step") {
+      if (body.revokeApprovalBy && !body.revokeNote) throw new Error("سبب إلغاء الاعتماد مطلوب.");
+      const result = await correctStep(body);
+      await appendWorkEvent({ entityType: "task", entityId: body.taskId, actor: body.actor, action: "step_correct", fromState: result.previous.status, toState: result.status, note: `${result.title}: ${result.message} ${[body.revokeNote, body.hold?.note, body.release?.note].filter(Boolean).join(" | ")}`.slice(0, 600), evidence: "bridge-master" }).catch(() => undefined);
+      if (result.owner) await notifyAgent(result.owner, `${result.message} الخطوة: «${result.title}».${body.hold ? ` ${body.hold.note}` : ""}`.slice(0, 900)).catch(() => undefined);
+      return NextResponse.json({ ok: true, result });
     }
     if (body.action === "add_step") {
       if (!isBridgeAgent(body.agentId)) throw new Error("موظف غير معروف.");

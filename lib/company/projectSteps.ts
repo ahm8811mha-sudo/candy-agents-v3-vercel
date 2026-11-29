@@ -98,6 +98,8 @@ export function isOpenStep(task: Pick<StepRow, "status" | "metadata">): boolean 
 
 export function isOverdueStep(task: Pick<StepRow, "status" | "due_date" | "metadata">, today = new Date().toISOString().slice(0, 10)): boolean {
   if (!task.due_date || !isOpenStep(task)) return false;
+  // A step held by decision waits on that decision, not on its owner.
+  if (String(task.status).toUpperCase() === "ON_HOLD") return false;
   // A real-world step whose paperwork is ready waits on the owner, not the employee.
   if (String(task.status).toUpperCase() === "REVIEW" && meta(task).readyForOwner) return false;
   return String(task.due_date).slice(0, 10) < today;
@@ -456,6 +458,7 @@ export async function deliverStep(agentId: string, input: { taskId: string; outp
   if (owner !== agentId && !input.master) throw new Error("هذه الخطوة ليست مسندة إليك.");
   if (isDuplicateStep(task)) throw new Error("هذه الخطوة مدموجة في خطوة أخرى.");
   const status = String(task.status).toUpperCase();
+  if (status === "ON_HOLD" && meta(task).heldBy) throw new Error(`الخطوة موقوفة بقرار ${agentName(String(meta(task).heldBy))}: ${String(meta(task).holdNote || "")}`);
   if (status === "WAITING_FUNDING" || status === "ON_HOLD") throw new Error("خطوة صرف: لا تُنفَّذ قبل قرار رئيس مجلس الإدارة.");
   const metadata = meta(task);
   const now = new Date().toISOString();
@@ -749,4 +752,62 @@ export function projectBudgetState(project: { status?: unknown; approval_status?
     return { state: "NOT_APPROVED", requestedSAR, approvedSAR: 0, label: "الميزانية غير معتمدة" };
   }
   return { state: "NONE", requestedSAR, approvedSAR: 0, label: requestedSAR ? `ميزانية مقترحة ${money(requestedSAR)} غير معروضة للاعتماد` : "بلا ميزانية (لا صرف)" };
+}
+
+
+/**
+ * Corrects a step's review record, audited in its metadata (the caller writes
+ * the work event): revoke a lead/Sultan approval that was recorded in error,
+ * and/or hold the step (ON_HOLD) with the decision's words. A held step is
+ * never escalated as overdue and cannot be handed in until it is released.
+ */
+export async function correctStep(input: { taskId: string; revokeApprovalBy?: string; revokeNote?: string; hold?: { by: string; note: string } ; release?: { by: string; note: string }; actor: string }, tenantId = getTenantId()) {
+  const client = getSupabaseAdmin();
+  if (!client) throw new Error("يتطلب قاعدة البيانات.");
+  const { data, error } = await client.from("tasks").select("id,project_id,title,status,owner_role,progress_percent,metadata").eq("id", input.taskId).eq("tenant_id", tenantId).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error("الخطوة غير موجودة.");
+  const task = data as StepRow;
+  const metadata = meta(task);
+  const now = new Date().toISOString();
+  const status = String(task.status).toUpperCase();
+  const progressNow = Number(task.progress_percent || 0);
+  const corrections = Array.isArray(metadata.corrections) ? metadata.corrections.slice(-9) : [];
+  const next: Record<string, unknown> = { ...metadata };
+  const done: string[] = [];
+  if (input.revokeApprovalBy) {
+    const by = input.revokeApprovalBy;
+    const had = next.leadApprovedBy === by || next.approvedBy === by;
+    if (!had) throw new Error(`لا اعتماد مسجّل من ${agentName(by)} على هذه الخطوة.`);
+    if (status === "DONE" && next.approvedBy === by) throw new Error("الخطوة مغلقة؛ يلزم إعادة فتحها أولاً.");
+    const reviews = (Array.isArray(next.reviews) ? next.reviews : []) as Array<Record<string, unknown>>;
+    next.reviews = reviews.map((r) => (r.by === by && r.decision === "approve" && !r.revokedAt ? { ...r, revokedAt: now, revokedBy: input.actor, revokeNote: input.revokeNote || "" } : r));
+    if (metadata.leadApprovedBy === by) { delete next.leadApprovedBy; delete next.leadApprovedAt; }
+    if (metadata.approvedBy === by) { delete next.approvedBy; delete next.approvedAt; delete next.approvalNote; }
+    corrections.push({ at: now, by: input.actor, kind: "revoke_approval", approver: by, note: input.revokeNote || "" });
+    done.push(`أُلغي اعتماد ${agentName(by)}`);
+  }
+  let nextStatus = status;
+  if (input.hold) {
+    if (status === "DONE" || status === "ARCHIVED") throw new Error("لا تُوقف خطوة مغلقة.");
+    nextStatus = "ON_HOLD";
+    next.heldBy = input.hold.by;
+    next.heldAt = now;
+    next.holdNote = input.hold.note;
+    next.statusBeforeHold = status;
+    next.awaitingApproval = false;
+    corrections.push({ at: now, by: input.actor, kind: "hold", decidedBy: input.hold.by, note: input.hold.note, from: status });
+    done.push(`أوقفت الخطوة بقرار ${agentName(input.hold.by)}`);
+  } else if (input.release) {
+    if (status !== "ON_HOLD" || !metadata.heldBy) throw new Error("الخطوة ليست موقوفة بقرار.");
+    nextStatus = String(metadata.statusBeforeHold || "TODO");
+    corrections.push({ at: now, by: input.actor, kind: "release", decidedBy: input.release.by, note: input.release.note });
+    for (const key of ["heldBy", "heldAt", "holdNote", "statusBeforeHold"]) delete next[key];
+    done.push(`أُعيدت الخطوة إلى ${nextStatus} بقرار ${agentName(input.release.by)}`);
+  }
+  if (!done.length) throw new Error("لا تصحيح مطلوب.");
+  next.corrections = corrections;
+  const { error: updateError } = await client.from("tasks").update({ status: nextStatus, metadata: next, updated_at: now }).eq("id", task.id).eq("tenant_id", tenantId);
+  if (updateError) throw updateError;
+  return { taskId: task.id, title: task.title, owner: stepAgent(task), previous: { status, progress: progressNow }, status: nextStatus, progress: progressNow, message: done.join("؛ ") + "." };
 }
