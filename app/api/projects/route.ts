@@ -13,7 +13,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { requireCompanyContext } from "@/lib/company-os/context";
 import { logError } from "@/lib/logger";
-import { isDuplicateStep, stepAgent } from "@/lib/company/projectSteps";
+import { isDuplicateStep, projectBudgetState, stepAgent } from "@/lib/company/projectSteps";
 import {
   confirmationProof,
   isRealWorldTask,
@@ -109,6 +109,7 @@ export async function GET(req: NextRequest) {
         projectNumber: (project.project_number as number | null) ?? null,
         createdAt: (project.created_at as string | null) ?? null,
         budgetSAR: Number(project.budget || project.budget_sar || 0) || null,
+        budget: projectBudgetState({ ...project, budget: project.budget || project.budget_sar }),
         summary,
         overdueCount: shaped.filter((task) => task.overdue).length,
         tasks: shaped,

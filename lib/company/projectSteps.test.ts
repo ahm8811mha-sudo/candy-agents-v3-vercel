@@ -77,3 +77,41 @@ describe("steps added on purpose", () => {
     expect(stepAgent({ owner_role: "Executive Office", metadata: { assignedAgent: "diwan" } })).toBe("diwan");
   });
 });
+
+describe("project budget display", () => {
+  it("an active project with an old rejected budget reads as active, 0 SAR approved", async () => {
+    const { projectBudgetState } = await import("./projectSteps");
+    const state = projectBudgetState({ status: "ACTIVE", approval_status: "REJECTED", budget: 5000, approved_budget: 0 });
+    expect(state.state).toBe("NOT_APPROVED");
+    expect(state.approvedSAR).toBe(0);
+    expect(state.label).toContain("نشط");
+    expect(state.label).not.toContain("REJECTED");
+    expect(projectBudgetState({ status: "ACTIVE", approval_status: "APPROVED", budget: 800, approved_budget: 800 }).approvedSAR).toBe(800);
+  });
+});
+
+describe("step submit and approval", () => {
+  it("a submit asking for completed/100 is read back as not applied, with the reason", async () => {
+    const { explainSubmit } = await import("./projectSteps");
+    const out = explainSubmit({ status: "completed", progress: 100 }, { status: "REVIEW", progress: 60, realWorld: true });
+    expect(out.statusUnchangedAsRequested).toBe(true);
+    expect(out.ignored).toEqual(["status=completed", "progress=100"]);
+    expect(out.applied).toEqual({ status: "REVIEW", progress: 60 });
+    expect(out.message).toContain("لم يُطبَّق");
+    expect(out.message).toContain("رئيس المجلس");
+  });
+  it("a plain submit reports what happened without inventing an ignored field", async () => {
+    const { explainSubmit } = await import("./projectSteps");
+    const out = explainSubmit({}, { status: "REVIEW", progress: 90, realWorld: false });
+    expect(out.statusUnchangedAsRequested).toBe(false);
+    expect(out.ignored).toEqual([]);
+    expect(out.message).toContain("approve");
+    expect(explainSubmit({ status: "review", ignoredFields: ["percent"] }, { status: "REVIEW", progress: 90, realWorld: false }).ignored).toEqual(["percent"]);
+  });
+  it("only Sultan and the project's lead approve steps", async () => {
+    const { stepApprovers } = await import("./projectSteps");
+    expect([...stepApprovers({})]).toEqual(["sultan"]);
+    expect(stepApprovers({ metadata: { leadAgent: "fahad" } }).has("fahad")).toBe(true);
+    expect(stepApprovers({ lead_agent: "khalid" }).has("noura")).toBe(false);
+  });
+});

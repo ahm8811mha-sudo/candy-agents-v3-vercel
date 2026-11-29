@@ -68,6 +68,7 @@ type Project = {
   projectNumber: number | null;
   createdAt: string | null;
   budgetSAR: number | null;
+  budget?: { state: "APPROVED" | "NOT_APPROVED" | "PENDING" | "NONE"; requestedSAR: number; approvedSAR: number; label: string };
   summary: HonestySummary;
   overdueCount: number;
   tasks: ProjectTask[];
@@ -278,9 +279,11 @@ export default function ProjectsBoard() {
                     )}
                   </div>
 
+                  {selected.budget ? <p className="notice">{selected.budget.label}</p> : null}
+
                   {selected.budgetSAR ? (
                     <div className="decide-detail__facts">
-                      <span><small>الميزانية</small><b>{sar.format(selected.budgetSAR)}</b></span>
+                      <span><small>الميزانية المعتمدة</small><b>{sar.format(selected.budget ? selected.budget.approvedSAR : selected.budgetSAR)}</b></span>
                       <span><small>الخطوات المتأخرة</small><b>{selected.overdueCount}</b></span>
                       <span><small>بانتظار التمويل</small><b>{selected.summary.waitingFunding}</b></span>
                     </div>
@@ -289,7 +292,7 @@ export default function ProjectsBoard() {
                   <section className="task-group" aria-label="قرارات المشروع">
                     <h3 className="task-group__title">قرارات المشروع</h3>
                     {decisions.filter((d) => d.project?.id === selected.id).length ? decisions.filter((d) => d.project?.id === selected.id).map((d) => (
-                      <div key={d.id} className="task-row"><div className="task-row__main"><b>{d.title}</b><small className="task-row__meta">{d.approvalStatus === "APPROVED" ? "معتمد" : d.approvalStatus === "REJECTED" ? "مرفوض" : d.status}{d.amountSAR ? ` · ${sar.format(d.amountSAR)}` : ""}</small></div><div className="task-row__actions"><Link className="text-action" href={d.fileHref}>ملف القرار</Link></div></div>
+                      <div key={d.id} className="task-row"><div className="task-row__main"><b>{d.title}</b><small className="task-row__meta">{d.approvalStatus === "APPROVED" ? "معتمد" : d.approvalStatus === "REJECTED" ? (selected.budget?.state === "NOT_APPROVED" && selected.status.toUpperCase() !== "REJECTED" ? "مرفوض — المشروع أُعيد تفعيله بلا صرف" : "مرفوض") : d.status}{d.amountSAR ? ` · ${sar.format(d.amountSAR)}` : ""}</small></div><div className="task-row__actions"><Link className="text-action" href={d.fileHref}>ملف القرار</Link></div></div>
                     )) : <p className="notice">لا قرارات صرف مرتبطة بهذا المشروع.</p>}
                   </section>
 
