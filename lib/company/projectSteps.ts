@@ -141,6 +141,8 @@ export function findDuplicateSteps(tasks: StepRow[]): Array<{ keep: StepRow; dro
       const b = live[j];
       if (dropped.has(a.id) || dropped.has(b.id)) continue;
       if (a.project_id !== b.project_id || !sameWork(a.title, b.title)) continue;
+      // A step added on purpose (bridge add_step) is never merged away.
+      if (meta(a).keepSeparate === true || meta(b).keepSeparate === true) continue;
       const aDone = ["DONE", "ARCHIVED"].includes(String(a.status).toUpperCase());
       const bDone = ["DONE", "ARCHIVED"].includes(String(b.status).toUpperCase());
       const keepA = aDone !== bDone ? aDone : a.title.length >= b.title.length;
@@ -268,6 +270,7 @@ export async function projectStepsReport(tenantId = getTenantId(), options: { in
       name: String(project.name || ""),
       status: String(project.status || ""),
       approvalStatus: (project.approval_status as string | null) ?? null,
+      budget: projectBudgetState(project),
       budgetSAR: Number(project.budget || 0) || null,
       approvedBudgetSAR: Number(project.approved_budget || 0) || 0,
       counts: {
@@ -391,11 +394,55 @@ export async function sweepProjectSteps(options: { tenantId?: string; projectId?
 
 const deliverSchemaLimits = { output: 60_000 };
 
+/** Progress a handed-in internal step shows while it waits for approval. */
+export const INTERNAL_REVIEW_PROGRESS = 90;
+
+export type StepStatusRequest = { status?: string | null; progress?: number | null; ignoredFields?: string[] };
+
 /**
- * An employee hands in a step's deliverable. Internal work closes at 100%;
- * real-world work stops at REVIEW with capped progress until the owner confirms.
+ * What a submit asked for against what was applied, in words the employee
+ * reads back. A submit never closes a step and never sets progress itself: it
+ * hands the work in (REVIEW), and the project lead or Sultan approves it
+ * (approveStep). Nothing the employee sent is dropped without saying so.
  */
-export async function deliverStep(agentId: string, input: { taskId: string; output: string; sources?: string[]; master?: boolean; progressOnly?: boolean }, tenantId = getTenantId()) {
+export function explainSubmit(requested: StepStatusRequest, applied: { status: string; progress: number; realWorld: boolean }) {
+  const asked = String(requested.status || "").trim();
+  const askedProgress = typeof requested.progress === "number" && Number.isFinite(requested.progress) ? requested.progress : null;
+  const ignored: string[] = [...(requested.ignoredFields || [])];
+  const statusMatches = !asked || normalizeStatus(asked) === applied.status;
+  const progressMatches = askedProgress === null || askedProgress === applied.progress;
+  if (!statusMatches) ignored.push(`status=${asked}`);
+  if (!progressMatches) ignored.push(`progress=${askedProgress}`);
+  const why = applied.status === "REVIEW"
+    ? applied.realWorld
+      ? `خطوة تنفيذ فعلي: تبقى «مراجعة» ${applied.progress}% حتى يعتمدها قائد المشروع أو سلطان ثم يؤكد رئيس المجلس التنفيذ الفعلي بدليل.`
+      : `سُلّم المخرج وصارت الخطوة «مراجعة» ${applied.progress}%. الإغلاق (منجز 100%) يتم فقط باعتماد قائد المشروع أو سلطان (action: approve).`
+    : applied.status === "IN_PROGRESS"
+      ? `حُفظت مسودة تقدّم؛ الخطوة «قيد التنفيذ» ${applied.progress}%.`
+      : `الحالة ${applied.status} ${applied.progress}%.`;
+  return {
+    requested: { status: asked || null, progress: askedProgress },
+    applied: { status: applied.status, progress: applied.progress },
+    statusUnchangedAsRequested: !(statusMatches && progressMatches),
+    ignored,
+    message: ignored.length ? `لم يُطبَّق ما طلبته (${ignored.join("، ")}). ${why}` : why,
+  };
+}
+
+function normalizeStatus(value: string) {
+  const v = value.trim().toLowerCase();
+  if (["done", "completed", "complete", "منجز", "مكتمل", "اكتمل", "تم"].includes(v)) return "DONE";
+  if (["review", "مراجعة"].includes(v)) return "REVIEW";
+  if (["in_progress", "progress", "قيد التنفيذ"].includes(v)) return "IN_PROGRESS";
+  return value.trim().toUpperCase();
+}
+
+/**
+ * An employee hands in a step's deliverable. The step moves to REVIEW
+ * (internal work at 90%, real-world work at the 60% cap); only the project
+ * lead or Sultan closes it (approveStep). A progress draft keeps it IN_PROGRESS.
+ */
+export async function deliverStep(agentId: string, input: { taskId: string; output: string; sources?: string[]; master?: boolean; progressOnly?: boolean; requested?: StepStatusRequest }, tenantId = getTenantId()) {
   const client = getSupabaseAdmin();
   if (!client) throw new Error("تسليم الخطوات يتطلب قاعدة البيانات.");
   const output = String(input.output || "").trim();
@@ -428,14 +475,96 @@ export async function deliverStep(agentId: string, input: { taskId: string; outp
   if (input.progressOnly) {
     nextStatus = "IN_PROGRESS";
     progress = Math.max(Number(task.progress_percent || 0), 30);
+  } else {
+    nextStatus = "REVIEW";
+    progress = realWorld ? REAL_WORLD_AGENT_PROGRESS_CAP : INTERNAL_REVIEW_PROGRESS;
+    nextMeta.awaitingApproval = true;
+    nextMeta.submittedAt = now;
+    nextMeta.agentCompletedAt = now;
+    if (realWorld) nextMeta.readyForOwner = true;
+    delete nextMeta.approvedBy;
+    delete nextMeta.approvedAt;
+  }
+  const { error: updateError } = await client.from("tasks").update({
+    status: nextStatus,
+    progress_percent: progress,
+    metadata: nextMeta,
+    updated_at: now,
+  }).eq("id", task.id).eq("tenant_id", tenantId);
+  if (updateError) throw updateError;
+  const previous = { status, progress: Number(task.progress_percent || 0) };
+  return {
+    taskId: task.id, projectId: task.project_id, title: task.title, status: nextStatus, progress, realWorld, previous,
+    ...explainSubmit(input.requested || {}, { status: nextStatus, progress, realWorld }),
+  };
+}
+
+/** Who may close a project's steps: Sultan always, and the project's lead if one is set. */
+export function stepApprovers(project: Record<string, unknown> | null | undefined) {
+  const metadata = (project?.metadata && typeof project.metadata === "object" ? project.metadata : {}) as Record<string, unknown>;
+  const lead = String(project?.lead_agent || metadata.leadAgent || metadata.lead_agent || "").trim();
+  return new Set(["sultan", ...(lead ? [lead] : [])]);
+}
+
+/**
+ * The project lead or Sultan approves a handed-in step (DONE 100%) or sends it
+ * back with a note (IN_PROGRESS). Audited in the step's metadata; the caller
+ * writes the work event. A real-world step cannot be closed this way: the
+ * database requires the Chairman's confirmation with proof, so the approval is
+ * recorded and the step waits for him (the Chairman remains oversight).
+ */
+export async function approveStep(approverId: string, input: { taskId: string; decision: "approve" | "reject"; note: string }, tenantId = getTenantId()) {
+  const client = getSupabaseAdmin();
+  if (!client) throw new Error("يتطلب قاعدة البيانات.");
+  const note = String(input.note || "").trim();
+  if (note.length < (input.decision === "reject" ? 10 : 5)) throw new Error(input.decision === "reject" ? "سبب الإرجاع مطلوب (10 أحرف على الأقل)." : "ملاحظة الاعتماد مطلوبة.");
+  const { data, error } = await client.from("tasks").select("id,project_id,title,status,owner_role,progress_percent,metadata").eq("id", input.taskId).eq("tenant_id", tenantId).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error("الخطوة غير موجودة.");
+  const task = data as StepRow;
+  if (isDuplicateStep(task)) throw new Error("هذه الخطوة مدموجة في خطوة أخرى.");
+  const { data: project } = task.project_id
+    ? await client.from("projects").select("*").eq("id", task.project_id).eq("tenant_id", tenantId).maybeSingle()
+    : { data: null };
+  const approvers = stepApprovers(project as Record<string, unknown> | null);
+  if (!approvers.has(approverId)) throw new Error(`اعتماد الخطوات لقائد المشروع أو سلطان فقط (المسموح: ${[...approvers].map(agentName).join("، ")}).`);
+  const owner = stepAgent(task);
+  if (owner === approverId && approverId !== "sultan") throw new Error("لا يعتمد الموظف خطوته بنفسه.");
+  const status = String(task.status).toUpperCase();
+  if (status === "WAITING_FUNDING" || status === "ON_HOLD") throw new Error("خطوة صرف: قرارها في سلسلة الصرف لا هنا.");
+  const metadata = meta(task);
+  if (input.decision === "approve" && typeof metadata.output !== "string") throw new Error("لا مخرج مسلَّم لهذه الخطوة بعد.");
+  const now = new Date().toISOString();
+  const realWorld = isRealWorldTask(task);
+  const review = { at: now, by: approverId, decision: input.decision, note: note.slice(0, 1000), from: { status, progress: Number(task.progress_percent || 0) } };
+  const reviews = [...(Array.isArray(metadata.reviews) ? metadata.reviews.slice(-9) : []), review];
+  let nextStatus: string;
+  let progress: number;
+  let message: string;
+  const nextMeta: Record<string, unknown> = { ...metadata, reviews, awaitingApproval: false };
+  if (input.decision === "reject") {
+    nextStatus = "IN_PROGRESS";
+    progress = Math.min(Number(task.progress_percent || 0), 50);
+    nextMeta.returnedBy = approverId;
+    nextMeta.returnedAt = now;
+    nextMeta.returnNote = review.note;
+    delete nextMeta.approvedBy;
+    delete nextMeta.approvedAt;
+    message = `أُرجعت الخطوة إلى «قيد التنفيذ» ${progress}% بملاحظة ${agentName(approverId)}.`;
   } else if (realWorld && !isOwnerConfirmed(task)) {
     nextStatus = "REVIEW";
     progress = REAL_WORLD_AGENT_PROGRESS_CAP;
+    nextMeta.leadApprovedBy = approverId;
+    nextMeta.leadApprovedAt = now;
     nextMeta.readyForOwner = true;
-    nextMeta.agentCompletedAt = now;
+    message = `سُجّل اعتماد ${agentName(approverId)}. الخطوة تنفيذ فعلي فتبقى «مراجعة» ${progress}% حتى يؤكد رئيس المجلس التنفيذ الفعلي بدليل.`;
   } else {
     nextStatus = "DONE";
     progress = 100;
+    nextMeta.approvedBy = approverId;
+    nextMeta.approvedAt = now;
+    nextMeta.approvalNote = review.note;
+    message = `اعتمد ${agentName(approverId)} الخطوة: منجزة 100%.`;
   }
   const { error: updateError } = await client.from("tasks").update({
     status: nextStatus,
@@ -445,7 +574,7 @@ export async function deliverStep(agentId: string, input: { taskId: string; outp
     ...(nextStatus === "DONE" ? { completed_at: now } : {}),
   }).eq("id", task.id).eq("tenant_id", tenantId);
   if (updateError) throw updateError;
-  return { taskId: task.id, projectId: task.project_id, title: task.title, status: nextStatus, progress, realWorld };
+  return { taskId: task.id, projectId: task.project_id, title: task.title, owner, approver: approverId, decision: input.decision, previous: review.from, status: nextStatus, progress, realWorld, message };
 }
 
 const KEEP_ON_DECISION = new Set(["IN_PROGRESS", "REVIEW", "DONE", "ARCHIVED", "WAITING_FUNDING", "ON_HOLD"]);
@@ -470,7 +599,7 @@ export async function restoreProgressedSteps(snapshot: Array<{ id: string; statu
 }
 
 /** Master-only correction of a step: reassign its owner or fix its execution kind. */
-export async function updateStepRouting(input: { taskId: string; agentId?: string; executionKind?: "INTERNAL" | "REAL_WORLD"; actor: string }, tenantId = getTenantId()) {
+export async function updateStepRouting(input: { taskId: string; agentId?: string; executionKind?: "INTERNAL" | "REAL_WORLD"; dueDate?: string; actor: string }, tenantId = getTenantId()) {
   const client = getSupabaseAdmin();
   if (!client) throw new Error("يتطلب قاعدة البيانات.");
   const { data, error } = await client.from("tasks").select("id,status,metadata").eq("id", input.taskId).eq("tenant_id", tenantId).maybeSingle();
@@ -486,7 +615,138 @@ export async function updateStepRouting(input: { taskId: string; agentId?: strin
     ...(input.agentId ? { assignedAgent: input.agentId, reassignedBy: input.actor, reassignedAt: new Date().toISOString() } : {}),
     ...(input.executionKind ? { executionKind: input.executionKind } : {}),
   };
-  const { error: updateError } = await client.from("tasks").update({ metadata: next, updated_at: new Date().toISOString() }).eq("id", input.taskId).eq("tenant_id", tenantId);
+  const { error: updateError } = await client.from("tasks").update({ metadata: next, updated_at: new Date().toISOString(), ...(input.dueDate ? { due_date: input.dueDate } : {}) }).eq("id", input.taskId).eq("tenant_id", tenantId);
   if (updateError) throw updateError;
-  return { taskId: input.taskId, agent: stepAgent({ owner_role: null, metadata: next }), executionKind: next.executionKind || "INTERNAL" };
+  return { taskId: input.taskId, agent: stepAgent({ owner_role: null, metadata: next }), executionKind: next.executionKind || "INTERNAL", dueDate: input.dueDate || null };
+}
+
+/** The planning role written on a step added for an employee (display only; assignedAgent decides). */
+const AGENT_ROLE: Record<string, string> = {
+  abdulrahman: "CFO",
+  hares: "Risk & Governance",
+  majed: "Legal & Compliance",
+  khalid: "Supply Chain",
+  fahad: "Operations Manager",
+  noura: "Marketing",
+  sara: "Sales",
+  rased: "Strategy",
+  ameen: "Accounting",
+  sultan: "CEO",
+};
+
+export type AddStepInput = {
+  projectId: string;
+  title: string;
+  agentId: string;
+  dueDate?: string;
+  description?: string;
+  executionKind?: "INTERNAL" | "REAL_WORLD";
+  priority?: "LOW" | "MEDIUM" | "HIGH";
+  actor: string;
+  source?: string;
+};
+
+/**
+ * Adds a no-spend step to a project, owned by one employee (it appears in
+ * their bridge inbox at once). Idempotent by title within the project: an
+ * existing live step with the same title is re-routed instead of duplicated.
+ * Spend steps go through openProjectSpendStep, never here.
+ */
+export async function addProjectStep(input: AddStepInput, tenantId = getTenantId()) {
+  const client = getSupabaseAdmin();
+  if (!client) throw new Error("يتطلب قاعدة البيانات.");
+  const title = input.title.trim().slice(0, 200);
+  if (title.length < 3) throw new Error("عنوان الخطوة قصير.");
+  const { data: project, error } = await client.from("projects").select("id,project_number").eq("id", input.projectId).eq("tenant_id", tenantId).maybeSingle();
+  if (error) throw error;
+  if (!project) throw new Error("المشروع غير موجود.");
+  const { data: existing, error: existingError } = await client.from("tasks").select("id,status,metadata").eq("tenant_id", tenantId).eq("project_id", input.projectId).eq("title", title);
+  if (existingError) throw existingError;
+  const live = ((existing || []) as StepRow[]).find((task) => !isDuplicateStep(task) && String(task.status).toUpperCase() !== "ARCHIVED");
+  if (live) {
+    const routed = await updateStepRouting({ taskId: live.id, agentId: input.agentId, dueDate: input.dueDate, actor: input.actor }, tenantId);
+    return { taskId: live.id, created: false, agent: routed.agent, status: String(live.status) };
+  }
+  const now = new Date().toISOString();
+  const taskId = `project-step-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  const detail = (input.description || title).slice(0, 4000);
+  const { error: insertError } = await client.from("tasks").insert({
+    id: taskId,
+    tenant_id: tenantId,
+    project_id: input.projectId,
+    title,
+    description: detail,
+    content: detail,
+    status: "TODO",
+    priority: input.priority || "MEDIUM",
+    owner_role: AGENT_ROLE[input.agentId] || "Executive Office",
+    due_date: input.dueDate || null,
+    progress_percent: 0,
+    created_at: now,
+    updated_at: now,
+    metadata: {
+      assignedAgent: input.agentId,
+      executionKind: input.executionKind || "INTERNAL",
+      keepSeparate: true,
+      addedBy: input.actor,
+      addedAt: now,
+      source: input.source || "bridge-add-step",
+    },
+  });
+  if (insertError) throw insertError;
+  return { taskId, created: true, agent: input.agentId, status: "TODO" };
+}
+
+/**
+ * The whole team's open steps, for the CEO (sultan) and the executive office
+ * (diwan) who follow every project: one compact line per step with its owner.
+ */
+export async function teamStepsOverview(tenantId = getTenantId()) {
+  const report = await projectStepsReport(tenantId);
+  return report.projects
+    .filter((project) => project.counts.open > 0)
+    .map((project) => ({
+      projectId: project.id,
+      projectNumber: project.number,
+      projectName: project.name.slice(0, 140),
+      status: project.status,
+      steps: project.steps
+        .filter((step) => !step.duplicateOf && OPEN.has(step.status.toUpperCase()))
+        .map((step) => ({ id: step.id, title: step.title.slice(0, 160), agent: step.agent, status: step.status, dueDate: step.dueDate, overdue: step.overdue })),
+    }));
+}
+
+/** Employees who see the whole team's steps in their inbox. */
+export const TEAM_OVERVIEW_AGENTS = new Set(["sultan", "diwan"]);
+
+export type ProjectBudgetState = {
+  state: "APPROVED" | "NOT_APPROVED" | "PENDING" | "NONE";
+  requestedSAR: number;
+  approvedSAR: number;
+  label: string;
+};
+
+const LIVE_PROJECT = new Set(["ACTIVE", "IN_PROGRESS", "OPEN", "RESULTS_READY", "EXECUTING", "PLANNING"]);
+
+/**
+ * The project's money position in plain words. A project the Chairman
+ * reactivated with zero spend keeps its old rejected budget approval in the
+ * database; showing that as a bare "REJECTED" next to "ACTIVE" read as a
+ * contradiction. It is: active, budget not approved, 0 SAR approved.
+ */
+export function projectBudgetState(project: { status?: unknown; approval_status?: unknown; approved_budget?: unknown; budget?: unknown }): ProjectBudgetState {
+  const status = String(project.status || "").toUpperCase();
+  const approval = String(project.approval_status || "").toUpperCase();
+  const requestedSAR = Number(project.budget || 0) || 0;
+  const approvedSAR = approval === "APPROVED" ? Number(project.approved_budget || 0) || requestedSAR : 0;
+  const money = (value: number) => `${Math.round(value).toLocaleString("en-US")} ر.س`;
+  if (approval === "APPROVED") return { state: "APPROVED", requestedSAR, approvedSAR, label: `الميزانية معتمدة: ${money(approvedSAR)}` };
+  if (approval === "PENDING" || approval === "DEFERRED") return { state: "PENDING", requestedSAR, approvedSAR: 0, label: `الميزانية بانتظار الاعتماد (${money(requestedSAR)})` };
+  if (approval === "REJECTED") {
+    if (LIVE_PROJECT.has(status)) {
+      return { state: "NOT_APPROVED", requestedSAR, approvedSAR: 0, label: `المشروع نشط بلا صرف — الميزانية غير معتمدة (المعتمد 0 ر.س${requestedSAR ? `، والمطلوب سابقاً ${money(requestedSAR)} رُفض` : ""})` };
+    }
+    return { state: "NOT_APPROVED", requestedSAR, approvedSAR: 0, label: "الميزانية غير معتمدة" };
+  }
+  return { state: "NONE", requestedSAR, approvedSAR: 0, label: requestedSAR ? `ميزانية مقترحة ${money(requestedSAR)} غير معروضة للاعتماد` : "بلا ميزانية (لا صرف)" };
 }

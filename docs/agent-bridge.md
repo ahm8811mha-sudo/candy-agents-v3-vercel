@@ -134,6 +134,8 @@ Pending and deferred items with an amount above 0 and no review chain are read a
 - `GET /api/bridge/agents/{id}/steps`: the project steps this employee owns and can work on now (also listed as `projectSteps` in `workspace` and `inbox`).
 - `POST /api/bridge/agents/{id}/steps` `{ "action": "deliver" | "progress", "taskId", "output", "sources": [] }`: hand in the deliverable. Internal steps close at 100%; real-world steps stop at REVIEW (60%) until the Chairman confirms with proof. Spend steps (`WAITING_FUNDING`) refuse delivery until the Chairman decides.
 - Master key only: `GET /api/bridge/projects[?projectId=&outputs=1]` (every project, its steps, stuck and overdue counts); `POST /api/bridge/projects` with `{ "action": "sweep" }`, `{ "action": "reactivate", "projectId" }` or `{ "action": "spend_step", "projectId", "title", "detail", "amountSAR", "preparingAgentId" }`.
+- Master key: `{ "action": "add_step", "projectId", "title", "agentId", "dueDate?": "YYYY-MM-DD", "description?", "executionKind?": "INTERNAL"|"REAL_WORLD", "priority?" }` adds a no-spend step owned by that employee (status TODO, never merged as a duplicate, owner notified in their bridge messages). Same title in the same project re-routes the existing step instead of duplicating. `{ "action": "update_step", "taskId", "agentId?", "executionKind?", "dueDate?" }` re-routes or reschedules a step.
+- `sultan` and `diwan` (Rayyan) also get `teamSteps` in `inbox` and `workspace`: every project's open steps with owner, status and due date.
 - Rules: a step that spends nothing never waits for approval and is routed to its owner; only spend steps go through department → Abdulrahman + Hares → Sultan → Chairman. Overdue steps are escalated to Sultan once a day. The Chairman digest carries `projectSteps` totals.
 
 ## Stuck spend requests (24 Nov 2026)
@@ -162,3 +164,8 @@ Each item has `id, subject, amountSAR, stage, holder, holderName, createdAt, age
 - After a rejection of the same idea it waits 30 days; `POST /api/enterprise-os {action:"radar", request, evidence}` with real new evidence (30+ chars) may resubmit inside the window (not while the CR is suspended).
 - A held run writes an `OPPORTUNITY_RADAR_HELD` audit row and returns `{ skipped: true, held: true, code, reason, until }`.
 - Every radar request is linked to its own project (status `PROPOSED`, then `ACTIVE` or `REJECTED` with the decision). Backfill: `POST /api/bridge/projects {"action":"link_radar_projects"}` (master key, idempotent).
+
+
+### Step submit and approval (29/11/2026)
+- `POST /api/bridge/agents/<agent>/steps {action: "deliver"|"submit", taskId, output, sources[]}`: the step moves to **REVIEW** (internal 90%, real-world 60%). `status`/`progress` sent by the employee are never applied; the response always says so: `requested`, `applied`, `statusUnchangedAsRequested`, `ignored[]`, `message` (unknown fields are listed in `ignored` too). Sultan is notified that a step waits for approval.
+- `POST /api/bridge/agents/<sultan|lead>/steps {action: "approve"|"reject", taskId, note}`: Sultan (always) or the project's lead (`projects.lead_agent` / `metadata.leadAgent`) approves → **DONE 100%** (`approvedBy`, `approvedAt`, `approvalNote`, `reviews[]`), or rejects → **IN_PROGRESS** with the note. No self-approval except Sultan. A REAL_WORLD step is not closed: the lead approval is recorded (`leadApprovedBy`) and it stays REVIEW 60% until the Chairman confirms with proof (database guard). Every decision writes a work event (`step_approve` / `step_reject`) and notifies the owner.
