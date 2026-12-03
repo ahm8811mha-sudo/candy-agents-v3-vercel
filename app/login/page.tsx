@@ -3,6 +3,8 @@
 import { FormEvent, useEffect, useState } from "react";
 import { ArrowLeft, KeyRound, Loader2 } from "lucide-react";
 import { safeInternalDestination } from "@/lib/security/navigation";
+import "@/components/brand-shift.css";
+import "./entry-shift.css";
 
 export default function LoginPage() {
   const [code, setCode] = useState("");

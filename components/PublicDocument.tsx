@@ -1,7 +1,53 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
+import "./brand-shift.css";
 import "./public-document.css";
 
 const CONTACT = "orvantacompany@gmail.com";
+
+/** The v2 mark: a ring cut at 45 degrees, its two halves shifted apart. */
+function ShiftMark({ size, night = false, animate = false }: { size: number; night?: boolean; animate?: boolean }) {
+  const className = ["shift-mark", night ? "shift-mark--night" : "", animate ? "shift-mark--animate" : ""].filter(Boolean).join(" ");
+  return (
+    <svg className={className} width={size} height={size} viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+      <g transform="translate(-3.5 3.5)">
+        <path className="shift-mark__b" d="M27.47 92.53 A46 46 0 0 0 92.53 27.47 L75.56 44.44 A22 22 0 0 1 44.44 75.56 Z" />
+        <g transform="translate(7 -7)">
+          <path className="shift-mark__a" d="M92.53 27.47 A46 46 0 0 0 27.47 92.53 L44.44 75.56 A22 22 0 0 1 75.56 44.44 Z" />
+        </g>
+      </g>
+    </svg>
+  );
+}
+
+/** Presentational frame shared by the public documents. Adds no text of its own. */
+function PublicFrame({ children }: { children: ReactNode }) {
+  return (
+    <article className="public-doc shift-scope">
+      <header className="public-doc__bar">
+        <div className="public-doc__bar-inner">
+          <div className="public-doc__brand">
+            <ShiftMark size={36} animate />
+            <span className="public-doc__brand-ar">أورفانتا</span>
+          </div>
+          <span className="public-doc__brand-en" lang="en" dir="ltr">ORVANTA</span>
+        </div>
+      </header>
+      <div className="public-doc__main">
+        <div className="public-doc__sheet">{children}</div>
+        <div className="public-doc__aside" aria-hidden="true">
+          <ShiftMark size={220} animate />
+        </div>
+      </div>
+      <footer className="public-doc__foot">
+        <div className="public-doc__foot-inner">
+          <ShiftMark size={28} night />
+          <span className="public-doc__foot-name" lang="en" dir="ltr">ORVANTA</span>
+        </div>
+      </footer>
+    </article>
+  );
+}
 
 export function PublicLinks() {
   return (
@@ -17,8 +63,7 @@ export function PublicLinks() {
 
 export function PublicHome() {
   return (
-    <article className="public-doc">
-      <div className="public-doc__sheet">
+    <PublicFrame>
         <p className="public-doc__mark">Orvanta</p>
         <h1>أورفانتا</h1>
         <p>نظام تشغيل أعمال داخلي تديره أورفانتا. المكتب الخاص لصاحب الشركة، وليس خدمة عامة.</p>
@@ -34,15 +79,13 @@ export function PublicHome() {
             Contact: <a href={`mailto:${CONTACT}`}>{CONTACT}</a>
           </p>
         </section>
-      </div>
-    </article>
+    </PublicFrame>
   );
 }
 
 export function PrivacyPolicy() {
   return (
-    <article className="public-doc">
-      <div className="public-doc__sheet">
+    <PublicFrame>
         <p className="public-doc__mark">Orvanta</p>
         <h1>الخصوصية</h1>
         <p>أورفانتا نظام تشغيل أعمال داخلي تديره أورفانتا. يُستخدم لحساب صاحب الشركة فقط.</p>
@@ -74,15 +117,13 @@ export function PrivacyPolicy() {
             Contact: <a href={`mailto:${CONTACT}`}>{CONTACT}</a>
           </p>
         </section>
-      </div>
-    </article>
+    </PublicFrame>
   );
 }
 
 export function TermsOfUse() {
   return (
-    <article className="public-doc">
-      <div className="public-doc__sheet">
+    <PublicFrame>
         <p className="public-doc__mark">Orvanta</p>
         <h1>الشروط</h1>
         <p>أورفانتا نظام تشغيل أعمال داخلي تديره أورفانتا. استخدام المكتب الخاص مقصور على صاحب الشركة، والدخول إليه يبقى مقيداً.</p>
@@ -104,7 +145,6 @@ export function TermsOfUse() {
             Contact: <a href={`mailto:${CONTACT}`}>{CONTACT}</a>
           </p>
         </section>
-      </div>
-    </article>
+    </PublicFrame>
   );
 }

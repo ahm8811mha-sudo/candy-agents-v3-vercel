@@ -1,0 +1,45 @@
+/* /login visual shell in the v2 identity ("The Shift").
+ * Presentation only: no markup, handler, field or route of the login changes.
+ * Every rule is scoped under .owner-entry, which only this page renders. */
+.owner-entry {
+  --shift-stone-50: #FAF8F3; --shift-stone-100: #F2EFE8; --shift-stone-200: #E7E2D8; --shift-stone-300: #D6D0C4;
+  --shift-ink-900: #22282B; --shift-ink-600: #5E6468;
+  --shift-lagoon-100: #D7E3DF; --shift-lagoon-600: #2E6B66; --shift-lagoon-900: #172A2B;
+  --shift-saffron: #C98A3A; --shift-mist: #E9E5DC; --shift-mist-400: #A9B2AE;
+  background: var(--shift-stone-50);
+  color: var(--shift-ink-900);
+  font-family: "Noto Sans Arabic", "Sora", "Cairo", system-ui, sans-serif;
+}
+.owner-entry h1, .owner-entry h2, .owner-entry strong, .owner-entry p, .owner-entry li, .owner-entry label, .owner-entry input, .owner-entry button { font-family: "Noto Sans Arabic", "Sora", "Cairo", system-ui, sans-serif; }
+.owner-entry .entry-statement { background: var(--shift-lagoon-900); color: var(--shift-mist); }
+.owner-entry .entry-wordmark { display: grid; grid-template-columns: auto 1fr; column-gap: 14px; align-items: center; }
+.owner-entry .entry-wordmark::before { content: ""; grid-row: span 2; width: 44px; height: 44px; background: url("/brand/orvanta-shift-night.svg") center / contain no-repeat; }
+.owner-entry .entry-wordmark strong { font-weight: 700; line-height: 1.3; }
+.owner-entry .entry-wordmark > span { margin-top: 2px; font-family: "Sora", system-ui, sans-serif; letter-spacing: .22em; color: var(--shift-mist-400); }
+.owner-entry .entry-manifesto > p { color: var(--shift-mist-400); font-size: 13px; }
+.owner-entry .entry-manifesto h2 { color: var(--shift-mist); font-weight: 600; line-height: 1.55; }
+.owner-entry .entry-sequence { border-top-color: rgba(233, 229, 220, .18); }
+.owner-entry .entry-sequence li { border-bottom-color: rgba(233, 229, 220, .18); font-size: 13px; color: var(--shift-mist); }
+.owner-entry .entry-sequence span { color: var(--shift-saffron); font-family: "Sora", system-ui, sans-serif; font-weight: 600; }
+.owner-entry .entry-access { background: var(--shift-stone-50); }
+.owner-entry .entry-access h1 { color: var(--shift-ink-900); font-weight: 700; line-height: 1.45; }
+.owner-entry .entry-intro { color: var(--shift-ink-600); font-size: 14px; }
+.owner-entry .field-label { color: var(--shift-ink-900); font-weight: 600; }
+.owner-entry .entry-code > svg { color: var(--shift-ink-600); }
+.owner-entry .entry-code .input { background: #FFFDF9; border: 1px solid var(--shift-stone-300); border-radius: 12px; color: var(--shift-ink-900); transition: border-color 160ms cubic-bezier(.2,0,0,1), box-shadow 160ms cubic-bezier(.2,0,0,1); }
+.owner-entry .entry-code .input:focus { outline: none; border-color: var(--shift-lagoon-600); box-shadow: 0 0 0 3px var(--shift-lagoon-100); }
+.owner-entry .entry-submit { background: var(--shift-lagoon-600); color: var(--shift-stone-50); border-radius: 12px; font-size: 14px; transition: background-color 160ms cubic-bezier(.2,0,0,1); }
+.owner-entry .entry-submit:hover { background: var(--shift-lagoon-900); }
+.owner-entry .entry-submit:focus-visible { outline: 2px solid var(--shift-lagoon-600); outline-offset: 3px; }
+.owner-entry .entry-session-note { color: var(--shift-ink-600); font-size: 12px; }
+.owner-entry .entry-footer { border-top-color: var(--shift-stone-200); color: var(--shift-ink-600); font-size: 11px; }
+@media (prefers-reduced-motion: no-preference) {
+  .owner-entry .entry-wordmark::before { animation: entryShift 900ms cubic-bezier(.65,0,.35,1) 150ms both; }
+  .owner-entry .entry-access-inner { animation: entryRise 520ms cubic-bezier(.16,1,.3,1) both; }
+}
+@keyframes entryShift { from { opacity: 0; transform: rotate(-45deg) scale(.9); } to { opacity: 1; transform: none; } }
+@keyframes entryRise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@media (max-width: 760px) {
+  .owner-entry .entry-wordmark { display: grid; grid-template-columns: auto 1fr; }
+  .owner-entry .entry-wordmark::before { width: 34px; height: 34px; }
+}
