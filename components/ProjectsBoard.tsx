@@ -58,7 +58,10 @@ type ProjectTask = {
   requiresChairman?: ChairmanCategory | null;
   awaitingChairman?: ChairmanCategory | null;
   waitingOn?: string;
-  evidence?: { by: string; doneOn: string | null; summary: string; links: string[]; files: string[]; reviewedBy: string | null } | null;
+  evidence?: { by: string; doneOn: string | null; summary: string; links: string[]; files: string[]; notes?: string | null; closedStep?: boolean; reviewedBy: string | null } | null;
+  acceptanceCriteria?: string[];
+  dueRule?: { text: string; stage: string; workingDaysAfterReply: number; decisionNote?: string | null } | null;
+  preparedMessage?: string | null;
 };
 
 const AGENT_NAMES: Record<string, string> = {
@@ -171,6 +174,21 @@ export default function ProjectsBoard() {
       await load();
     } catch {
       setTaskError("تعذر تحديث الخطوة.");
+    } finally {
+      setBusyTask(null);
+    }
+  }
+
+  async function approveSend(task: ProjectTask) {
+    setBusyTask(task.id);
+    setTaskError("");
+    try {
+      const res = await fetch("/api/projects/steps/approve-send", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ taskId: task.id }) });
+      const json = await res.json();
+      if (!res.ok || !json.ok) { setTaskError(json.message || "تعذر اعتماد الإرسال."); return; }
+      await load();
+    } catch {
+      setTaskError("تعذر اعتماد الإرسال.");
     } finally {
       setBusyTask(null);
     }
@@ -327,6 +345,23 @@ export default function ProjectsBoard() {
                               {task.executionKind === "REAL_WORLD" && task.state === "IN_PROGRESS" && task.waitingOn && (
                                 <small className="task-row__meta">{task.waitingOn}{task.requiresChairman ? ` · بعد التجهيز: ${chairmanActionLabels[task.requiresChairman]}` : ""}</small>
                               )}
+                              {task.acceptanceCriteria && task.acceptanceCriteria.length > 0 && (
+                                <ul className="task-row__sources" aria-label="معايير القبول">
+                                  {task.acceptanceCriteria.map((c) => <li key={c}>{c}</li>)}
+                                </ul>
+                              )}
+                              {task.dueRule && (
+                                <small className="task-row__meta">موعد مرتبط بحدث: {task.dueRule.text}</small>
+                              )}
+                              {task.state === "PLAN_READY" && task.awaitingChairman === "external_send" && task.preparedMessage && (
+                                <div className="decide-panel task-row__output"><small className="task-row__meta">الرسالة الجاهزة للإرسال</small><div style={{ whiteSpace: "pre-wrap", lineHeight: 1.8 }}>{task.preparedMessage}</div></div>
+                              )}
+                              {task.state === "PLAN_READY" && task.evidence && (
+                                <small className="task-row__proof">ما أعدّه {AGENT_NAMES[task.evidence.by] || task.evidence.by}{task.evidence.doneOn ? ` (${task.evidence.doneOn})` : ""}: {task.evidence.summary}
+                                  {task.evidence.links.map((link) => /^https?:\/\//.test(link) ? <a key={link} href={link} target="_blank" rel="noreferrer"> · رابط</a> : null)}
+                                  {task.evidence.files.length ? ` · ملفات: ${task.evidence.files.join("، ")}` : ""}
+                                </small>
+                              )}
                               {task.state === "REAL_DONE" && task.evidence && (
                                 <small className="task-row__proof">
                                   نفّذها {AGENT_NAMES[task.evidence.by] || task.evidence.by}{task.evidence.doneOn ? ` في ${task.evidence.doneOn}` : ""}: {task.evidence.summary}
@@ -370,7 +405,12 @@ export default function ProjectsBoard() {
                                   </button>
                                 </>
                               )}
-                              {task.state === "PLAN_READY" && task.awaitingChairman && (
+                              {task.state === "PLAN_READY" && task.awaitingChairman === "external_send" && (
+                                <button className="primary-btn btn-sm" disabled={busyTask === task.id} onClick={() => approveSend(task)}>
+                                  {busyTask === task.id ? <Loader2 className="spin" size={14} /> : <ShieldCheck size={14} />} {chairmanActionLabels.external_send}
+                                </button>
+                              )}
+                              {task.state === "PLAN_READY" && task.awaitingChairman && task.awaitingChairman !== "external_send" && (
                                 <button
                                   className="primary-btn btn-sm"
                                   disabled={busyTask === task.id}

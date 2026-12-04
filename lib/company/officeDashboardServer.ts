@@ -1,4 +1,5 @@
 /** Server side of the office dashboard: load the real sources and keep one KPI snapshot per day. */
+import { riyadhToday } from "./riyadhTime";
 import { getSupabaseAdmin } from "../supabase";
 import { listApprovals } from "../approvals";
 import { hydrateCompany } from "./hydrate";
@@ -32,7 +33,7 @@ export async function readKpiSnapshots(tenantId: string, now = new Date()): Prom
 export async function recordKpiSnapshot(tenantId: string, values: KpiValues, now = new Date()): Promise<boolean> {
   const client = getSupabaseAdmin();
   if (!client) return false;
-  const day = now.toISOString().slice(0, 10);
+  const day = riyadhToday(now);
   const { error } = await client.from("orvanta_work_events").insert({
     id: `kpi-office-${tenantId}-${day}`, tenant_id: tenantId, entity_type: SNAPSHOT_TYPE, entity_id: `office:${day}`,
     actor: "office-dashboard", action: "snapshot", from_state: null, to_state: null, note: JSON.stringify(values), evidence: null, at: now.toISOString(),
@@ -47,7 +48,7 @@ export async function loadOfficeDashboard(tenantId: string, now = new Date(), op
   // Best effort: policies waiting on the chairman. A missing table must never break the dashboard.
   const policies = await policiesAwaitingChairman(getMeetingsStore(), tenantId).then((rows) => rows.map((p) => ({ id: p.id, departmentName: p.departmentName, title: p.title, version: p.version, submittedAt: p.submittedAt, reviewedByName: p.reviewedBy ? employeeName(p.reviewedBy) : "" }))).catch(() => []);
   const dashboard = buildOfficeDashboard({ report, spendQueue: buildSpendQueue(listApprovals(), now), commands: listChairmanCommands(), policies, snapshots, now });
-  const today = now.toISOString().slice(0, 10);
+  const today = riyadhToday(now);
   if (options.record && !snapshots.some((s) => s.date === today)) await recordKpiSnapshot(tenantId, dashboard.values, now).catch(() => false);
   return dashboard;
 }
@@ -55,7 +56,7 @@ export async function loadOfficeDashboard(tenantId: string, now = new Date(), op
 /** For the 15-minute routine: write today's snapshot if it is missing, so week-over-week history accrues even when nobody opens /office. */
 export async function ensureTodaySnapshot(tenantId: string, now = new Date()) {
   const snapshots = await readKpiSnapshots(tenantId, now);
-  if (snapshots.some((s) => s.date === now.toISOString().slice(0, 10))) return false;
+  if (snapshots.some((s) => s.date === riyadhToday(now))) return false;
   await loadOfficeDashboard(tenantId, now, { record: true });
   return true;
 }

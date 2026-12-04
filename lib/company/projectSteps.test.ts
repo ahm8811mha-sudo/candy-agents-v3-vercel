@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evidenceProblems, findDuplicateSteps, isOverdueStep, OWNER_POLICY_NOTE, planPolicyMigration, planStepSweep, sameWork, stepAgent, stepWaitingOn, type StepRow } from "./projectSteps";
+import { evidenceProblems, findDuplicateSteps, isOverdueStep, OWNER_POLICY_NOTE, planPolicyMigration, planProgress, planStepSweep, readDueRule, sameWork, stepAgent, stepEvidence, stepWaitingOn, type StepRow } from "./projectSteps";
 
 const step = (id: string, title: string, owner_role: string, extra: Partial<StepRow> = {}): StepRow => ({
   id, project_id: "p5", title, owner_role, status: "BLOCKED", due_date: "2026-08-20", metadata: {}, ...extra,
@@ -172,5 +172,46 @@ describe("owner-execution policy 5/12", () => {
   it("labels who a step waits on in owner-facing words", () => {
     expect(stepWaitingOn(legacy("a", "اختيار المصنع", "fahad", { status: "IN_PROGRESS" }))).toBe("بانتظار تنفيذ فهد");
     expect(stepWaitingOn(legacy("b", "التواصل مع المصانع", "khalid", { metadata: { executionKind: "REAL_WORLD", assignedAgent: "khalid", awaitingChairman: "external_send" } }))).toContain("الإرسال الخارجي ينتظر موافقة رئيس المجلس");
+  });
+});
+
+describe("progress notes, stored evidence and event-based due dates", () => {
+  it("applies progress within 0–95 and reads back what it did not apply", () => {
+    const a = planProgress({ status: "IN_PROGRESS", progress: 50, awaitingChairman: false }, { progress: 70 });
+    expect(a).toEqual({ status: "IN_PROGRESS", progress: 70, ignored: [] });
+    const b = planProgress({ status: "IN_PROGRESS", progress: 50, awaitingChairman: false }, { progress: 100, requestedStatus: "DONE", ignoredFields: ["percent"] });
+    expect(b.progress).toBe(95);
+    expect(b.status).toBe("IN_PROGRESS");
+    expect(b.ignored[0]).toBe("percent");
+    expect(b.ignored.some((i) => i.startsWith("progress=100"))).toBe(true);
+    expect(b.ignored.some((i) => i.startsWith("status=DONE"))).toBe(true);
+    const c = planProgress({ status: "TODO", progress: 0, awaitingChairman: false }, {});
+    expect(c).toEqual({ status: "IN_PROGRESS", progress: 10, ignored: [] });
+    const d = planProgress({ status: "REVIEW", progress: 60, awaitingChairman: true }, { progress: 80 });
+    expect(d.progress).toBe(60);
+    expect(d.ignored).toHaveLength(1);
+    expect(planProgress({ status: "IN_PROGRESS", progress: 50, awaitingChairman: false }, { progress: 50, requestedStatus: "in_progress" }).ignored).toEqual([]);
+  });
+
+  it("projects the stored evidence on a step prepared for the Chairman, not only on a closed one", () => {
+    const prepared = stepEvidence({ status: "REVIEW", metadata: { requiresChairman: "legal_signature", awaitingChairman: "legal_signature", preparedBy: "hares", evidence: { summary: "مراجعة الامتثال ومسودة الاتفاقية جاهزة للتوقيع", doneOn: "2026-12-05", links: [], files: ["/workspace/x.md"], by: "hares", at: "2026-12-04T23:30:00Z" } } })!;
+    expect(prepared.summary).toContain("مسودة الاتفاقية");
+    expect(prepared.closedStep).toBe(false);
+    expect(prepared.files).toEqual(["/workspace/x.md"]);
+    expect(stepEvidence({ status: "IN_PROGRESS", metadata: {} })).toBeNull();
+  });
+
+  it("validates doneOn against the Riyadh date", () => {
+    // Called with no explicit day, "today" is Riyadh's: a Riyadh date one day ahead of UTC is not "in the future".
+    expect(evidenceProblems({ summary: "اختير مصنع الراشد ووقّع محضر الاختيار", doneOn: "2026-12-05", notes: "ملاحظة كافية الطول" }, "2026-12-05")).toEqual([]);
+  });
+
+  it("reads an event-based due rule and says what the step waits on", () => {
+    const task: StepRow = { id: "e", project_id: "p7", title: "اختيار المصنع", status: "IN_PROGRESS", due_date: null, owner_role: null,
+      metadata: { executionKind: "REAL_WORLD", assignedAgent: "fahad", dueRule: { kind: "event", text: "اعتماد الإرسال ← رد المصنع ← +5 أيام عمل", stage: "awaiting_reply", workingDaysAfterReply: 5, sendApprovedAt: "2026-12-06T08:00:00Z" } } };
+    expect(readDueRule(task)!.stage).toBe("awaiting_reply");
+    expect(stepWaitingOn(task)).toContain("بانتظار رد الطرف الخارجي");
+    expect(isOverdueStep(task, "2026-12-30")).toBe(false);
+    expect(readDueRule({ metadata: { dueRule: { kind: "other" } } })).toBeNull();
   });
 });

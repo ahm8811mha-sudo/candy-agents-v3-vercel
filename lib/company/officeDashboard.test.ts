@@ -7,7 +7,7 @@ const now = new Date("2026-12-05T09:00:00Z");
 const step = (over: Partial<ProjectStepView>): ProjectStepView => ({
   id: "s", title: "خطوة", status: "TODO", ownerRole: null, agent: "khalid", dueDate: null, overdue: false, spend: false, realWorld: false, progress: 0,
   duplicateOf: null, output: null, outputBy: null, outputAt: null, state: "IN_PROGRESS", heldBy: null, heldAt: null, holdNote: null, approvalId: null,
-  escalatedOn: null, escalations: 0, updatedAt: "2026-12-01T00:00:00Z", requiresChairman: null, awaitingChairman: null, waitingOn: "بانتظار تنفيذ خالد", evidence: null, reviewedBy: null, ...over,
+  escalatedOn: null, escalations: 0, updatedAt: "2026-12-01T00:00:00Z", requiresChairman: null, awaitingChairman: null, waitingOn: "بانتظار تنفيذ خالد", evidence: null, reviewedBy: null, description: null, acceptanceCriteria: [], dueRule: null, chairmanActs: [], lastProgressNote: null, preparedMessage: null, ...over,
 });
 const project = (over: Partial<ReportProject>): ReportProject => ({ id: "p5", number: 5, name: "أمازون", status: "ACTIVE", progress: 88, counts: { total: 0, open: 0, stuck: 0, overdue: 0, done: 0 }, steps: [], ...over });
 const spend = (over: Partial<SpendQueueItem>): SpendQueueItem => ({
@@ -85,4 +85,18 @@ describe("office dashboard", () => {
     expect(d.kpis.find((k) => k.key === "activeProjects")!.delta).toBe(0);
     expect(d.kpis.find((k) => k.key === "openSpend")!.delta).toBeNull();
   });
+
+  it("shows a step waiting on an external reply in the stuck queue with its age, and its prepared message to the Chairman", () => {
+    const r = { totals: { projects: 1, stuckSteps: 0, overdueSteps: 0 }, projects: [project({ id: "p7", number: 7, steps: [
+      step({ id: "x", status: "IN_PROGRESS", realWorld: true, dueRule: { kind: "event", text: "رد المصنع + 5 أيام عمل", stage: "awaiting_reply", workingDaysAfterReply: 5, sendApprovedAt: "2026-11-27T08:00:00Z" } }),
+      step({ id: "m", status: "REVIEW", state: "PLAN_READY", realWorld: true, awaitingChairman: "external_send", requiresChairman: "external_send", preparedMessage: "السلام عليكم، نود عرض شراكة…" }),
+    ] })] };
+    const d = buildOfficeDashboard({ report: r, spendQueue: [], commands: [], now });
+    const ext = d.stuck.find((s) => s.id === "x")!;
+    expect(ext.reason).toBe("external");
+    expect(ext.reasonLabel).toBe("بانتظار رد خارجي منذ 8 يوم");
+    expect(ext.tone).toBe("late");
+    expect(d.needsAction.find((a) => a.id === "m")!.detail).toContain("الرسالة الجاهزة: السلام عليكم");
+  });
 });
+
