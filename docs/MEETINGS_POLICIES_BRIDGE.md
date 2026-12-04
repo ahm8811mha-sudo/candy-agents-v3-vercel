@@ -36,7 +36,7 @@ Departments: `executive, finance, accounting, marketing, operations, sales, proc
 
 | action | who | fields |
 |---|---|---|
-| `upsert_draft` | any employee | `department`, `title`, `content` (markdown, 30+ chars), `meetingId?`, `note?`. New content makes a new version in status `DRAFT` (an approved version stays in force until the new one is approved). Same content: no new version. |
+| `upsert_draft` | any employee | `department`, `title`, `content` (markdown, 30+ chars), `meetingId?`, `note?`. New content makes a new version in status `DRAFT` (an approved version stays in force until the new one is approved). Same content: no new version (a `meetingId` on identical content only links the policy to that meeting). |
 | `mark_reviewed` | any employee **other than the author** | `department`, `version` (must be the current one), `note?` |
 | `submit_for_approval` | sultan | `department`, `version`. Only a reviewed version. It then shows in «يحتاج إجراء منك» on /office. |
 
