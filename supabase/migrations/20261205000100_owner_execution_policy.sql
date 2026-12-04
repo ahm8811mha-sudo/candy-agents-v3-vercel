@@ -82,6 +82,7 @@ $$;
 revoke all on function public.orvanta_real_world_done_allowed(jsonb) from public, anon, authenticated;
 revoke all on function public.orvanta_guard_real_world_task() from public, anon, authenticated;
 revoke all on function public.orvanta_reopen_unproven_real_tasks(text) from public, anon, authenticated;
+grant execute on function public.orvanta_real_world_done_allowed(jsonb) to service_role;
 grant execute on function public.orvanta_reopen_unproven_real_tasks(text) to service_role;
 
 notify pgrst, 'reload schema';
