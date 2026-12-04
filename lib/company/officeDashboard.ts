@@ -192,7 +192,7 @@ export function buildOfficeDashboard(input: { report: StepsReportLike; spendQueu
 
   // 5. Drill-down: project -> steps -> linked spend file.
   const projects: DashboardProject[] = report.projects
-    .filter((p) => p.status.toUpperCase() !== "REJECTED" || p.counts.total > 0)
+    .filter((p) => !["CANCELLED", "ARCHIVED", "CLOSED", "COMPLETED"].includes(p.status.toUpperCase()) && (p.status.toUpperCase() !== "REJECTED" || p.counts.total > 0))
     .map((p) => {
       const steps = live(p).map((s) => ({
         id: s.id, title: s.title, status: s.status, statusLabel: s.overdue ? `متأخرة · ${STEP_STATUS_LABEL[s.status.toUpperCase()] || s.status}` : s.state === "PLAN_READY" && s.awaitingChairman ? `تنتظرك: ${chairmanActionLabels[s.awaitingChairman]}` : s.realWorld && ["TODO", "OPEN", "IN_PROGRESS"].includes(s.status.toUpperCase()) ? s.waitingOn : STEP_STATUS_LABEL[s.status.toUpperCase()] || s.status,

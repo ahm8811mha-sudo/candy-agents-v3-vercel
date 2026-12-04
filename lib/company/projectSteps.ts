@@ -67,6 +67,8 @@ const EXECUTION_AGENT: Record<string, string> = {
 
 const OPEN = new Set(["TODO", "OPEN", "IN_PROGRESS", "REVIEW", "BLOCKED", "WAITING_FUNDING", "ON_HOLD"]);
 const STUCK = new Set(["BLOCKED", "WAITING_FUNDING", "ON_HOLD"]);
+/** A project in one of these states is closed: out of active lists, counts and escalation. */
+export const CLOSED_PROJECT_STATUS = new Set(["CANCELLED", "ARCHIVED", "CLOSED", "COMPLETED"]);
 
 function meta(task: Pick<StepRow, "metadata">): Record<string, unknown> {
   return task.metadata && typeof task.metadata === "object" ? task.metadata : {};
@@ -197,7 +199,7 @@ async function loadSteps(tenantId: string, projectIds?: string[]) {
   if (!client) return { client: null, projects: [] as Record<string, unknown>[], tasks: [] as StepRow[] };
   const projects: Record<string, unknown>[] = [];
   for (let offset = 0; ; offset += 250) {
-    let query = client.from("projects").select("id,name,status,project_number,budget,approval_status,approved_budget,created_at").eq("tenant_id", tenantId);
+    let query = client.from("projects").select("id,name,status,project_number,budget,approval_status,approved_budget,created_at,financial_snapshot").eq("tenant_id", tenantId);
     if (projectIds?.length) query = query.in("id", projectIds);
     const { data, error } = await query.order("created_at", { ascending: false }).order("id").range(offset, offset + 249);
     if (error) throw error;
@@ -436,14 +438,17 @@ export async function projectStepsReport(tenantId = getTenantId(), options: { in
       steps: options.includeOutputs ? steps : steps.map((step) => ({ ...step, output: step.output ? `${step.output.slice(0, 280)}${step.output.length > 280 ? "…" : ""}` : null })),
     };
   });
+  // A closed project (e.g. #7, merged into #5) leaves every active count and
+  // every escalation; it stays readable in the list for the record.
+  const active = rows.filter((row) => !CLOSED_PROJECT_STATUS.has(row.status.toUpperCase()));
   return {
     generatedAt: new Date().toISOString(),
     totals: {
       projects: rows.length,
-      openSteps: rows.reduce((sum, row) => sum + row.counts.open, 0),
-      stuckSteps: rows.reduce((sum, row) => sum + row.counts.stuck, 0),
-      overdueSteps: rows.reduce((sum, row) => sum + row.counts.overdue, 0),
-      stuckProjects: rows.filter((row) => row.counts.stuck > 0 || row.counts.overdue > 0).map((row) => ({ id: row.id, number: row.number, name: row.name.slice(0, 120), stuck: row.counts.stuck, overdue: row.counts.overdue })),
+      openSteps: active.reduce((sum, row) => sum + row.counts.open, 0),
+      stuckSteps: active.reduce((sum, row) => sum + row.counts.stuck, 0),
+      overdueSteps: active.reduce((sum, row) => sum + row.counts.overdue, 0),
+      stuckProjects: active.filter((row) => row.counts.stuck > 0 || row.counts.overdue > 0).map((row) => ({ id: row.id, number: row.number, name: row.name.slice(0, 120), stuck: row.counts.stuck, overdue: row.counts.overdue })),
     },
     projects: rows,
   };
@@ -1303,7 +1308,7 @@ export async function teamStepsOverview(tenantId = getTenantId()) {
 export const TEAM_OVERVIEW_AGENTS = new Set(["sultan", "diwan"]);
 
 export type ProjectBudgetState = {
-  state: "APPROVED" | "NOT_APPROVED" | "PENDING" | "NONE";
+  state: "APPROVED" | "NOT_APPROVED" | "PENDING" | "NONE" | "UNVERIFIED";
   requestedSAR: number;
   approvedSAR: number;
   label: string;
@@ -1317,15 +1322,26 @@ const LIVE_PROJECT = new Set(["ACTIVE", "IN_PROGRESS", "OPEN", "RESULTS_READY", 
  * database; showing that as a bare "REJECTED" next to "ACTIVE" read as a
  * contradiction. It is: active, budget not approved, 0 SAR approved.
  */
-export function projectBudgetState(project: { status?: unknown; approval_status?: unknown; approved_budget?: unknown; budget?: unknown }): ProjectBudgetState {
+export function projectBudgetState(project: { status?: unknown; approval_status?: unknown; approved_budget?: unknown; budget?: unknown; financial_snapshot?: unknown }): ProjectBudgetState {
   const status = String(project.status || "").toUpperCase();
   const approval = String(project.approval_status || "").toUpperCase();
   const requestedSAR = Number(project.budget || 0) || 0;
-  const approvedSAR = approval === "APPROVED" ? Number(project.approved_budget || 0) || requestedSAR : 0;
+  // The approved figure is the stored approved budget only; it never falls back
+  // to the requested amount (that fallback showed AUTO-gated projects as funded).
+  const approvedSAR = approval === "APPROVED" ? Number(project.approved_budget || 0) || 0 : 0;
   const money = (value: number) => `${Math.round(value).toLocaleString("en-US")} ر.س`;
-  if (approval === "APPROVED") return { state: "APPROVED", requestedSAR, approvedSAR, label: `الميزانية معتمدة: ${money(approvedSAR)}` };
+  const snapshot = (project.financial_snapshot && typeof project.financial_snapshot === "object" ? project.financial_snapshot : {}) as Record<string, unknown>;
+  const closure = snapshot.closure && typeof snapshot.closure === "object" ? snapshot.closure as Record<string, unknown> : null;
+  if (closure && CLOSED_PROJECT_STATUS.has(status)) {
+    return { state: "NOT_APPROVED", requestedSAR, approvedSAR: 0, label: `المشروع مغلق — الاعتماد أُلغي بقرار رئيس مجلس الإدارة (المعتمد 0 ر.س${requestedSAR ? `، كان المطلوب ${money(requestedSAR)}` : ""})` };
+  }
+  if (approval === "APPROVED") {
+    const audit = snapshot.approvalAudit && typeof snapshot.approvalAudit === "object" ? snapshot.approvalAudit as Record<string, unknown> : null;
+    if (audit?.verified === false) return { state: "UNVERIFIED", requestedSAR, approvedSAR, label: `اعتماد غير موثّق: ${money(approvedSAR)} بلا سجل اعتماد من رئيس مجلس الإدارة${typeof audit.note === "string" ? ` — ${audit.note}` : ""}` };
+    return { state: "APPROVED", requestedSAR, approvedSAR, label: `الميزانية معتمدة: ${money(approvedSAR)}` };
+  }
   if (approval === "PENDING" || approval === "DEFERRED") return { state: "PENDING", requestedSAR, approvedSAR: 0, label: `الميزانية بانتظار الاعتماد (${money(requestedSAR)})` };
-  if (approval === "REJECTED") {
+  if (approval === "REJECTED" || approval === "CANCELLED") {
     if (LIVE_PROJECT.has(status)) {
       return { state: "NOT_APPROVED", requestedSAR, approvedSAR: 0, label: `المشروع نشط بلا صرف — الميزانية غير معتمدة (المعتمد 0 ر.س${requestedSAR ? `، والمطلوب سابقاً ${money(requestedSAR)} رُفض` : ""})` };
     }

@@ -8,6 +8,8 @@ type Row = CounterItem & {
   group: "awaiting" | "chain" | "returned" | "decided"; approvalStatus: string; decidedAt: string | null; decisionNote: string | null;
   bestOption: { key: string; label: string; score: number; amountSAR: number } | null; optionsCount: number;
   project: { id: string; href: string } | null; fileHref: string;
+  relatedProjects?: Array<{ id: string; href: string }>;
+  chairmanDecision?: { recommendedBy: string; auditRef: string; words: string } | null;
 };
 const GROUPS: Array<{ key: Row["group"]; label: string; empty: string }> = [
   { key: "awaiting", label: "بانتظار قرارك", empty: "لا قرار ينتظرك الآن." },
@@ -45,7 +47,9 @@ export default function DecisionsFile() {
         {shown.length ? <ul className="ov-list ov-drill-list">{shown.map((r) => <li key={r.id} className="ov-drill-item">
           <div className="ov-drill-top"><strong>{r.title.slice(0, 180)}</strong>{r.amountSAR ? <span className="ov-drill-amount">{num.format(r.amountSAR)} ر.س</span> : null}</div>
           <div className="ov-drill-meta">
-            <span className="ov-tag">{r.group === "decided" ? STATUS[r.approvalStatus] || r.approvalStatus : r.status}</span>
+            <span className="ov-tag">{r.chairmanDecision ? "قرار رئيس المجلس" : r.group === "decided" ? STATUS[r.approvalStatus] || r.approvalStatus : r.status}</span>
+            {r.chairmanDecision?.recommendedBy ? <span><b>بتوصية:</b> {r.chairmanDecision.recommendedBy}</span> : null}
+            {r.chairmanDecision?.auditRef ? <span><b>سجل التدقيق:</b> {r.chairmanDecision.auditRef.slice(0, 120)}</span> : null}
             <span><b>المرحلة:</b> {r.stage}</span>
             {r.holderName && r.group !== "decided" ? <span><b>عند:</b> {r.holderName}</span> : null}
             {r.bestOption ? <span><b>الخيار الأفضل:</b> {r.bestOption.label.slice(0, 80)} ({num.format(r.bestOption.score)}%)</span> : null}
@@ -54,7 +58,8 @@ export default function DecisionsFile() {
           <div className="ov-drill-meta is-dates">
             {r.createdAt ? <span>أُنشئ {fmt(r.createdAt)}</span> : null}
             {r.decidedAt ? <span>القرار {fmt(r.decidedAt)}</span> : null}
-            {r.project ? <Link href={r.project.href} className="ov-drill-link">المشروع</Link> : <span className="ov-muted">غير مرتبط بمشروع</span>}
+            {r.relatedProjects && r.relatedProjects.length > 1 ? r.relatedProjects.map((p, i) => <Link key={p.id} href={p.href} className="ov-drill-link">المشروع {i + 1}</Link>)
+              : r.project ? <Link href={r.project.href} className="ov-drill-link">المشروع</Link> : <span className="ov-muted">غير مرتبط بمشروع</span>}
             <Link href={r.fileHref} className="ov-drill-link">{r.group === "awaiting" ? "افتح وقرّر" : "فتح الملف"}</Link>
           </div>
         </li>)}</ul> : <p className="ov-empty">{group.empty}</p>}

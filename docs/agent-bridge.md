@@ -217,3 +217,11 @@ The responsible employee executes a real-world step and closes it with evidence.
   ```
 
   and the due date becomes the reply date + N working days (Sunday–Thursday). `pending_decision` records the rule while a company decision blocks the first event; the stuck queue shows it.
+
+## Project governance (5/12/2026)
+
+- `GET /api/bridge/projects?projectId=<id>&trace=1` (master key, read-only): the project row, its steps, and every record that mentions the project or its workflow instance across the approval, decision, audit, event, spend and ledger tables. Tables that cannot be read are listed with their error; empty tables are listed by name with how many rows were scanned.
+- `POST /api/bridge/projects` `{ "action": "flag_approval", "projectId", "verified": false, "note", "auditRef", "by" }`: shows "اعتماد غير موثّق" on the project page. Changes no status or money.
+- `POST /api/bridge/projects` `{ "action": "owner_relayed_close_merge", "projectId", "mergeIntoProjectId", "ownerWords", "relayedBy", "recommendedBy", "auditRef", "mapping"?: { "<fromTaskId>": "<toTaskId>" }, "apply"?: true }`: the Chairman's close-and-merge decision relayed from his words in chat. Dry run unless `apply`. It only lowers money: approved budget to 0, approval cancelled, project CLOSED with the reason. It refuses (409) when an approved funding request or any ledger/commitment row exists for the project. It records the decision in the decisions file (linked to both projects) and attaches the closed project's finished outputs to the matching steps of the surviving project (or to a "merged from" section). It never changes the surviving project's statuses, holds or progress.
+- Database gate (`orvanta_guard_project_budget_approval`): a project can hold an approved budget above zero only through a decided approval record that covers the amount, decided by a recorded approver who is not an employee agent. AUTO means a zero budget.
+- Closed projects (CLOSED, CANCELLED, ARCHIVED, COMPLETED) leave the active lists, KPI counts, needs-action and escalation.

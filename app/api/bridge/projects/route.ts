@@ -27,6 +27,10 @@ export async function GET(req: NextRequest) {
   try {
     const projectId = req.nextUrl.searchParams.get("projectId") || undefined;
     const includeOutputs = req.nextUrl.searchParams.get("outputs") === "1";
+    if (projectId && req.nextUrl.searchParams.get("trace") === "1") {
+      const { traceProject } = await import("@/lib/company/projectGovernance");
+      return NextResponse.json({ ok: true, ...(await traceProject(projectId)) });
+    }
     if (projectId && req.nextUrl.searchParams.get("detail") === "1") {
       const { projectDetail } = await import("@/lib/company/projectSteps");
       return NextResponse.json({ ok: true, ...(await projectDetail(projectId)) });
@@ -93,6 +97,31 @@ const bodySchema = z.discriminatedUnion("action", [
     priority: z.enum(["LOW", "MEDIUM", "HIGH"]).optional(),
     source: z.string().trim().max(120).optional(),
   }),
+  /**
+   * The Chairman's close-and-merge decision relayed from his words in chat.
+   * Lowers money only (approved budget -> 0); refuses when anything was spent. Dry run unless apply.
+   */
+  z.object({
+    action: z.literal("owner_relayed_close_merge"),
+    projectId: z.string().trim().min(3).max(120),
+    mergeIntoProjectId: z.string().trim().min(3).max(120),
+    ownerWords: z.string().trim().min(3).max(600),
+    relayedBy: z.string().trim().min(2).max(80),
+    recommendedBy: z.string().trim().min(2).max(80),
+    auditRef: z.string().trim().min(5).max(400),
+    note: z.string().trim().max(600).optional(),
+    mapping: z.record(z.string().trim().min(3).max(160), z.string().trim().min(3).max(160)).optional(),
+    apply: z.boolean().optional(),
+  }),
+  /** Flag a project's budget approval as unverified (or verified) on its page; changes no status or money. */
+  z.object({
+    action: z.literal("flag_approval"),
+    projectId: z.string().trim().min(3).max(120),
+    verified: z.boolean(),
+    note: z.string().trim().min(5).max(600),
+    auditRef: z.string().trim().max(400).optional(),
+    by: z.string().trim().min(2).max(80),
+  }),
   z.object({
     action: z.literal("spend_step"),
     projectId: z.string().trim().min(3).max(120),
@@ -113,6 +142,15 @@ export async function POST(req: NextRequest) {
     if (body.action === "owner_relayed_reject") {
       await hydrateCompany();
       return NextResponse.json({ ok: true, result: await recordRelayedOwnerRejection(body) });
+    }
+    if (body.action === "owner_relayed_close_merge") {
+      const { closeAndMergeByOwnerDecision } = await import("@/lib/company/projectGovernance");
+      const result = await closeAndMergeByOwnerDecision(body);
+      return NextResponse.json({ ok: result.ok, result }, { status: result.ok ? 200 : 409 });
+    }
+    if (body.action === "flag_approval") {
+      const { flagProjectApproval } = await import("@/lib/company/projectGovernance");
+      return NextResponse.json({ ok: true, result: await flagProjectApproval(body) });
     }
     if (body.action === "link_radar_projects") {
       await hydrateCompany();
