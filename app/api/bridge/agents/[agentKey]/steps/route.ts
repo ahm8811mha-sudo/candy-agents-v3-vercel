@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { isBridgeAgent } from "@/lib/company/agentBridge";
-import { approveStep, deliverStep, stepsForAgent } from "@/lib/company/projectSteps";
+import { approveStep, completeStep, COMPLETE_STEP_PAYLOAD, deliverStep, stepsForAgent } from "@/lib/company/projectSteps";
 import { notifyAgent } from "@/lib/company/projectStepsBridge";
 import { appendWorkEvent } from "@/lib/company/workEvents";
 import { AGENT_BRIDGE_HEADER, CHAIRMAN_DIGEST_HEADER, authorizeBridgeHeaders } from "@/lib/security/agentBridgeAuth";
@@ -28,7 +28,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ agentKe
   const gate = authorize(req, agentKey);
   if (gate.error) return gate.error;
   try {
-    return NextResponse.json({ ok: true, agentId: agentKey, steps: await stepsForAgent(agentKey) });
+    return NextResponse.json({ ok: true, agentId: agentKey, steps: await stepsForAgent(agentKey), howToComplete: COMPLETE_HELP });
   } catch (error) {
     return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "تعذر قراءة الخطوات." }, { status: 500 });
   }
@@ -47,6 +47,32 @@ const submitSchema = z.object({
   note: z.string().trim().max(1000).optional(),
 }).passthrough();
 
+/**
+ * Owner-execution policy (5/12): the step's own employee closes a real-world
+ * step with evidence. Unknown fields are read back in `ignored`, never applied.
+ */
+const COMPLETE_KEYS = new Set(["action", "taskId", "evidence", "status", "progress"]);
+const EVIDENCE_KEYS = new Set(["summary", "doneOn", "links", "files", "notes"]);
+const completeSchema = z.object({
+  action: z.literal("complete"),
+  taskId: z.string().trim().min(3).max(160),
+  evidence: z.object({
+    summary: z.string().trim().min(20).max(4000),
+    doneOn: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/),
+    links: z.array(z.string().trim().max(500)).max(40).optional(),
+    files: z.array(z.string().trim().max(500)).max(40).optional(),
+    notes: z.string().trim().max(2000).optional(),
+  }).passthrough(),
+  status: z.string().trim().max(40).optional(),
+  progress: z.coerce.number().finite().min(0).max(100).optional(),
+}).passthrough();
+
+const COMPLETE_HELP = {
+  payload: COMPLETE_STEP_PAYLOAD,
+  rule: "خطوة فعلية يغلقها مسؤولها بنفسه بالدليل (complete) فتصير منجزة 100% ويراجعها سلطان أو قائد المشروع بعد الإنجاز. الدليل إلزامي: summary (20 حرفاً+) وdoneOn وواحد على الأقل من links أو files أو notes. خطوات الصرف أو الإرسال الخارجي باسم رئيس المجلس أو التوقيع القانوني تُسجَّل جاهزة وتنتظره لهذا الإجراء فقط.",
+  review: { action: "approve | reject", taskId: "<task id>", note: "ملاحظة المراجعة (reject يعيد فتح الخطوة)" },
+};
+
 /** The project lead or Sultan closes a handed-in step, or sends it back with a note. */
 const reviewSchema = z.object({
   action: z.enum(["approve", "reject"]),
@@ -55,7 +81,8 @@ const reviewSchema = z.object({
 });
 
 /**
- * Employees: hand in a step (deliver/submit → REVIEW) or save a draft (progress).
+ * Employees: hand in a step (deliver/submit → REVIEW), save a draft (progress),
+ * or close a real-world step with evidence (complete → DONE, reviewed after the fact).
  * Project lead / Sultan: approve (→ DONE 100%) or reject (→ IN_PROGRESS) a handed-in step.
  */
 export async function POST(req: NextRequest, context: { params: Promise<{ agentKey: string }> }) {
@@ -73,6 +100,28 @@ export async function POST(req: NextRequest, context: { params: Promise<{ agentK
       }
       return NextResponse.json({ ok: true, result });
     }
+    if (raw.action === "complete") {
+      const parsed = completeSchema.safeParse(raw);
+      if (!parsed.success) {
+        return NextResponse.json({ ok: false, error: `الدليل ناقص أو غير صالح: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("؛ ")}`, howToComplete: COMPLETE_HELP }, { status: 400 });
+      }
+      const body = parsed.data;
+      const ignored = [
+        ...Object.keys(raw).filter((key) => !COMPLETE_KEYS.has(key)),
+        ...Object.keys((raw.evidence || {}) as Record<string, unknown>).filter((key) => !EVIDENCE_KEYS.has(key)).map((key) => `evidence.${key}`),
+        ...(body.status ? [`status=${body.status}`] : []),
+        ...(body.progress !== undefined ? [`progress=${body.progress}`] : []),
+      ];
+      const result = await completeStep(agentKey, { taskId: body.taskId, evidence: body.evidence, master: gate.master });
+      await appendWorkEvent({ entityType: "task", entityId: body.taskId, actor: agentKey, action: "step_complete", fromState: result.previous.status, toState: result.status, note: `${result.title}: ${result.message} | ${body.evidence.summary.slice(0, 200)}`.slice(0, 600), evidence: [...(body.evidence.links || []), ...(body.evidence.files || [])].slice(0, 5).join("\n") || body.evidence.notes || null }).catch(() => undefined);
+      if (agentKey !== "sultan") {
+        const tail = result.awaitingChairman
+          ? `جاهزة وتنتظر رئيس المجلس (${result.awaitingChairman}).`
+          : `أُغلقت بدليل المسؤول. راجعها بعد الإنجاز: POST /api/bridge/agents/sultan/steps {action: approve|reject, taskId, note}.`;
+        await notifyAgent("sultan", `نفّذ ${agentKey} خطوة «${result.title}» (${result.taskId}): ${body.evidence.summary.slice(0, 300)}. ${tail}`.slice(0, 900)).catch(() => undefined);
+      }
+      return NextResponse.json({ ok: true, result: { ...result, ignored, statusUnchangedAsRequested: ignored.some((i) => i.startsWith("status=") || i.startsWith("progress=")) }, howToComplete: COMPLETE_HELP });
+    }
     const body = submitSchema.parse(raw);
     const ignoredFields = Object.keys(raw).filter((key) => !SUBMIT_KEYS.has(key));
     const result = await deliverStep(agentKey, {
@@ -83,8 +132,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ agentK
     if (result.status === "REVIEW" && agentKey !== "sultan") {
       await notifyAgent("sultan", `بانتظار اعتمادك: سلّم ${agentKey} خطوة «${result.title}» (${result.taskId}). اعتمد أو أرجع عبر POST /api/bridge/agents/sultan/steps {action: approve|reject, taskId, note}.`).catch(() => undefined);
     }
-    return NextResponse.json({ ok: true, result });
+    return NextResponse.json({ ok: true, result, howToComplete: COMPLETE_HELP });
   } catch (error) {
-    return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "تعذر تسليم الخطوة." }, { status: 400 });
+    return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "تعذر تسليم الخطوة.", howToComplete: COMPLETE_HELP }, { status: 400 });
   }
 }

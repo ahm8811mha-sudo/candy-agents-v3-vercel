@@ -7,7 +7,7 @@ const now = new Date("2026-12-05T09:00:00Z");
 const step = (over: Partial<ProjectStepView>): ProjectStepView => ({
   id: "s", title: "خطوة", status: "TODO", ownerRole: null, agent: "khalid", dueDate: null, overdue: false, spend: false, realWorld: false, progress: 0,
   duplicateOf: null, output: null, outputBy: null, outputAt: null, state: "IN_PROGRESS", heldBy: null, heldAt: null, holdNote: null, approvalId: null,
-  escalatedOn: null, escalations: 0, updatedAt: "2026-12-01T00:00:00Z", ...over,
+  escalatedOn: null, escalations: 0, updatedAt: "2026-12-01T00:00:00Z", requiresChairman: null, awaitingChairman: null, waitingOn: "بانتظار تنفيذ خالد", evidence: null, reviewedBy: null, ...over,
 });
 const project = (over: Partial<ReportProject>): ReportProject => ({ id: "p5", number: 5, name: "أمازون", status: "ACTIVE", progress: 88, counts: { total: 0, open: 0, stuck: 0, overdue: 0, done: 0 }, steps: [], ...over });
 const spend = (over: Partial<SpendQueueItem>): SpendQueueItem => ({
@@ -23,7 +23,8 @@ describe("office dashboard", () => {
       project({ steps: [
         step({ id: "h", status: "ON_HOLD", heldBy: "sultan", heldAt: "2026-11-29T10:00:00Z", holdNote: "متوقفة بقرار سلطان 29/11" }),
         step({ id: "o", status: "TODO", overdue: true, dueDate: "2026-12-01", escalations: 2, escalatedOn: "2026-12-05" }),
-        step({ id: "r", status: "REVIEW", state: "PLAN_READY", realWorld: true }),
+        step({ id: "r", status: "REVIEW", state: "PLAN_READY", realWorld: true, requiresChairman: "external_send", awaitingChairman: "external_send" }),
+        step({ id: "w", status: "IN_PROGRESS", state: "IN_PROGRESS", realWorld: true, agent: "fahad", waitingOn: "بانتظار تنفيذ فهد" }),
         step({ id: "d", status: "DONE", state: "INTERNAL_DONE", duplicateOf: "o" }),
       ] }),
       project({ id: "p3", number: 3, progress: 50 }),
@@ -39,9 +40,13 @@ describe("office dashboard", () => {
     expect(d.history.baselineDate).toBeNull();
   });
 
-  it("needs-action lists owner spend, commands and steps waiting on his proof, each with a real link", () => {
+  it("needs-action lists owner spend, commands and only steps in his three categories, each with a real link", () => {
     const d = buildOfficeDashboard({ report, spendQueue: [spend({})], commands, now });
     expect(d.needsAction.map((a) => [a.kind, a.href])).toEqual([["spend", "/spend/apr-1"], ["command", "/commands#cmd-1"], ["proof", "/projects?project=p5"]]);
+    expect(d.needsAction.find((a) => a.kind === "proof")!.hrefLabel).toBe("اعتماد الإرسال");
+    // A real-world step outside his categories is its owner's, labelled for the owner.
+    expect(d.needsAction.some((a) => a.id === "w")).toBe(false);
+    expect(d.projects[0].steps.find((s) => s.id === "w")!.statusLabel).toBe("بانتظار تنفيذ فهد");
   });
 
   it("shows held steps with their note, apart from overdue ones", () => {

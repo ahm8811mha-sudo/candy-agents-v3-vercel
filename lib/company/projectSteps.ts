@@ -21,7 +21,7 @@
 
 import { getSupabaseAdmin } from "../supabase";
 import { getTenantId } from "../tenant";
-import { isOwnerConfirmed, isRealWorldTask, REAL_WORLD_AGENT_PROGRESS_CAP, summarizeExecutionHonesty, taskExecutionState, type TaskExecutionState } from "./executionHonesty";
+import { awaitingChairman, chairmanActionLabels, chairmanCategory, chairmanCategoryLabels, isEmployeeExecuted, isOwnerConfirmed, isRealWorldTask, REAL_WORLD_AGENT_PROGRESS_CAP, summarizeExecutionHonesty, taskExecutionState, type ChairmanCategory, type TaskExecutionState } from "./executionHonesty";
 import { getAgent } from "./agents";
 
 const agentName = (id: string) => getAgent(id)?.name || id;
@@ -101,8 +101,9 @@ export function isOverdueStep(task: Pick<StepRow, "status" | "due_date" | "metad
   if (!task.due_date || !isOpenStep(task)) return false;
   // A step held by decision waits on that decision, not on its owner.
   if (String(task.status).toUpperCase() === "ON_HOLD") return false;
-  // A real-world step whose paperwork is ready waits on the owner, not the employee.
-  if (String(task.status).toUpperCase() === "REVIEW" && meta(task).readyForOwner) return false;
+  // A prepared step waiting on the Chairman's own act (spend / external send /
+  // legal signature) waits on him, not on the employee.
+  if (String(task.status).toUpperCase() === "REVIEW" && awaitingChairman(task)) return false;
   return String(task.due_date).slice(0, 10) < today;
 }
 
@@ -232,8 +233,17 @@ export type ProjectStepView = {
   output: string | null;
   outputBy: string | null;
   outputAt: string | null;
-  /** Honest execution state (PLAN_READY = waiting on the Chairman's proof). */
+  /** Honest execution state (PLAN_READY = prepared, waiting on the Chairman's own act). */
   state: TaskExecutionState;
+  /** The Chairman category of this step, or null: the owner executes and closes it with evidence. */
+  requiresChairman: ChairmanCategory | null;
+  /** Set when the step is prepared and waits on the Chairman for that category only. */
+  awaitingChairman: ChairmanCategory | null;
+  /** Who the step waits on now, in words (owner-facing). */
+  waitingOn: string;
+  /** The employee's execution evidence, when the step was closed by its owner. */
+  evidence: { by: string; at: string | null; doneOn: string | null; summary: string; links: string[]; files: string[]; notes: string | null } | null;
+  reviewedBy: string | null;
   heldBy: string | null;
   heldAt: string | null;
   holdNote: string | null;
@@ -268,7 +278,43 @@ function stepView(task: StepRow, today: string): ProjectStepView {
     escalatedOn: typeof metadata.escalatedOn === "string" ? metadata.escalatedOn : null,
     escalations: Number(metadata.escalations || 0),
     updatedAt: task.updated_at || null,
+    requiresChairman: chairmanCategory(task),
+    awaitingChairman: awaitingChairman(task),
+    waitingOn: stepWaitingOn(task),
+    evidence: stepEvidence(task),
+    reviewedBy: typeof metadata.reviewedBy === "string" ? metadata.reviewedBy : null,
   };
+}
+
+function stepEvidence(task: StepRow): ProjectStepView["evidence"] {
+  const metadata = meta(task);
+  if (!isEmployeeExecuted(task)) return null;
+  const raw = (metadata.evidence && typeof metadata.evidence === "object" ? metadata.evidence : {}) as Record<string, unknown>;
+  const list = (value: unknown) => (Array.isArray(value) ? value.map(String).slice(0, 40) : []);
+  return {
+    by: String(metadata.executedBy),
+    at: typeof metadata.executedAt === "string" ? metadata.executedAt : null,
+    doneOn: typeof metadata.evidenceDoneOn === "string" ? metadata.evidenceDoneOn : null,
+    summary: String(metadata.evidenceNote),
+    links: list(raw.links),
+    files: list(raw.files),
+    notes: typeof raw.notes === "string" ? raw.notes : null,
+  };
+}
+
+/** Who a step waits on now: its owner, the reviewer, or the Chairman (his three categories only). */
+export function stepWaitingOn(task: StepRow): string {
+  const status = String(task.status).toUpperCase();
+  const owner = agentName(stepAgent(task));
+  if (status === "DONE" || status === "ARCHIVED") return "منجزة";
+  if (status === "ON_HOLD") return meta(task).heldBy ? `موقوفة بقرار ${agentName(String(meta(task).heldBy))}` : "موقوفة";
+  if (status === "WAITING_FUNDING") return "بانتظار قرار الصرف (سلسلة الصرف)";
+  const waiting = awaitingChairman(task);
+  if (waiting === "external_send") return `جاهزة: الإرسال الخارجي ينتظر موافقة رئيس المجلس (أعدّه ${owner})`;
+  if (waiting === "legal_signature") return `جاهزة: تنتظر توقيع رئيس المجلس أو المعاملة الرسمية (أعدّها ${owner})`;
+  if (waiting === "spend") return "جاهزة: تنتظر قرار الصرف من رئيس المجلس";
+  if (status === "REVIEW") return `بانتظار مراجعة قائد المشروع أو سلطان (سلّمها ${owner})`;
+  return `بانتظار تنفيذ ${owner}`;
 }
 
 /** Every project with its steps, plus what is stuck; read-only. */
@@ -409,10 +455,35 @@ export async function sweepProjectSteps(options: { tenantId?: string; projectId?
       await client.from("tasks").update({ metadata: { ...metadata, escalatedOn: today, escalatedTo: "sultan", escalations: Number(metadata.escalations || 0) + 1 }, updated_at: now })
         .eq("id", item.id).eq("tenant_id", tenantId);
       summary.escalated += 1;
-      if (options.notify) await options.notify("sultan", `تصعيد تأخر: خطوة «${item.title}» في مشروع #${project.project_number ?? "؟"} لدى ${agentName(item.agent)} تجاوزت موعدها (${item.dueDate}). تابعها معه حتى تُسلَّم.`).catch(() => undefined);
+      if (options.notify) {
+        await options.notify("sultan", `تصعيد تأخر: خطوة «${item.title}» في مشروع #${project.project_number ?? "؟"} لدى ${agentName(item.agent)} تجاوزت موعدها (${item.dueDate}). تابعها معه حتى تُنفَّذ.`).catch(() => undefined);
+        // The owner is pushed too: the step is theirs to execute (owner-execution policy 5/12).
+        if (item.agent !== "sultan") await options.notify(item.agent, ownerReminder(task, Number(project.project_number) || null, `تجاوزت موعدها (${item.dueDate}) وصُعّدت لسلطان`)).catch(() => undefined);
+      }
     }
   }
   return summary;
+}
+
+/** The bridge payload an employee uses to close a real-world step with evidence. */
+export const COMPLETE_STEP_PAYLOAD = {
+  action: "complete",
+  taskId: "<task id>",
+  evidence: {
+    summary: "ما الذي نُفّذ فعلاً (20 حرفاً على الأقل)",
+    doneOn: "YYYY-MM-DD",
+    links: ["https://… رابط يثبت التنفيذ"],
+    files: ["/workspace/… أو اسم ملف مرفق"],
+    notes: "ملاحظات اختيارية",
+  },
+} as const;
+
+function ownerReminder(task: StepRow, projectNumber: number | null, why: string) {
+  const category = chairmanCategory(task);
+  const tail = category
+    ? ` هذه الخطوة فيها ${chairmanCategoryLabels[category]}: جهّزها كاملة ثم أرسل complete بالدليل، فتنتظر رئيس المجلس لهذا الإجراء فقط.`
+    : " نفّذها بنفسك وأغلقها بالدليل؛ لا تنتظر رئيس المجلس.";
+  return `خطوتك «${task.title}» في مشروع #${projectNumber ?? "؟"} ${why}.${tail} POST /api/bridge/agents/${stepAgent(task)}/steps ${JSON.stringify({ ...COMPLETE_STEP_PAYLOAD, taskId: task.id })}`.slice(0, 1400);
 }
 
 const deliverSchemaLimits = { output: 60_000 };
@@ -438,7 +509,7 @@ export function explainSubmit(requested: StepStatusRequest, applied: { status: s
   if (!progressMatches) ignored.push(`progress=${askedProgress}`);
   const why = applied.status === "REVIEW"
     ? applied.realWorld
-      ? `خطوة تنفيذ فعلي: تبقى «مراجعة» ${applied.progress}% حتى يعتمدها قائد المشروع أو سلطان ثم يؤكد رئيس المجلس التنفيذ الفعلي بدليل.`
+      ? `خطوة تنفيذ فعلي: سُلّم المخرج وصارت «مراجعة» ${applied.progress}%. نفّذها بنفسك ثم أغلقها بالدليل (action: complete)، ورئيس المجلس لا يُنتظر إلا للصرف أو الإرسال الخارجي باسمه أو التوقيع القانوني.`
       : `سُلّم المخرج وصارت الخطوة «مراجعة» ${applied.progress}%. الإغلاق (منجز 100%) يتم فقط باعتماد قائد المشروع أو سلطان (action: approve).`
     : applied.status === "IN_PROGRESS"
       ? `حُفظت مسودة تقدّم؛ الخطوة «قيد التنفيذ» ${applied.progress}%.`
@@ -505,7 +576,7 @@ export async function deliverStep(agentId: string, input: { taskId: string; outp
     nextMeta.awaitingApproval = true;
     nextMeta.submittedAt = now;
     nextMeta.agentCompletedAt = now;
-    if (realWorld) nextMeta.readyForOwner = true;
+    delete nextMeta.readyForOwner;
     delete nextMeta.approvedBy;
     delete nextMeta.approvedAt;
   }
@@ -574,14 +645,33 @@ export async function approveStep(approverId: string, input: { taskId: string; d
     nextMeta.returnNote = review.note;
     delete nextMeta.approvedBy;
     delete nextMeta.approvedAt;
+    // A reopened step needs fresh evidence before it closes again.
+    for (const key of ["executedBy", "executedAt", "evidenceNote", "evidenceDoneOn", "awaitingChairman", "readyForOwner", "reviewPending"]) delete nextMeta[key];
     message = `أُرجعت الخطوة إلى «قيد التنفيذ» ${progress}% بملاحظة ${agentName(approverId)}.`;
+  } else if (realWorld && status === "DONE" && (isOwnerConfirmed(task) || isEmployeeExecuted(task))) {
+    // Review after the fact: the step stays closed, the review is recorded.
+    nextStatus = "DONE";
+    progress = 100;
+    nextMeta.reviewedBy = approverId;
+    nextMeta.reviewedAt = now;
+    nextMeta.reviewNote = review.note;
+    nextMeta.reviewPending = false;
+    message = `راجع ${agentName(approverId)} التنفيذ وأقرّه؛ الخطوة منجزة.`;
   } else if (realWorld && !isOwnerConfirmed(task)) {
+    const category = chairmanCategory(task);
     nextStatus = "REVIEW";
     progress = REAL_WORLD_AGENT_PROGRESS_CAP;
     nextMeta.leadApprovedBy = approverId;
     nextMeta.leadApprovedAt = now;
-    nextMeta.readyForOwner = true;
-    message = `سُجّل اعتماد ${agentName(approverId)}. الخطوة تنفيذ فعلي فتبقى «مراجعة» ${progress}% حتى يؤكد رئيس المجلس التنفيذ الفعلي بدليل.`;
+    if (category) {
+      nextMeta.awaitingChairman = category;
+      nextMeta.requiresChairman = category;
+      nextMeta.readyForOwner = true;
+      message = `سُجّل اعتماد ${agentName(approverId)}. الخطوة جاهزة وتنتظر رئيس المجلس لـ«${chairmanActionLabels[category]}» فقط.`;
+    } else {
+      delete nextMeta.readyForOwner;
+      message = `سُجّل اعتماد ${agentName(approverId)} للمخرج. الخطوة تنفيذ فعلي: يغلقها ${agentName(owner)} بنفسه بدليل التنفيذ (action: complete).`;
+    }
   } else {
     nextStatus = "DONE";
     progress = 100;
@@ -599,6 +689,196 @@ export async function approveStep(approverId: string, input: { taskId: string; d
   }).eq("id", task.id).eq("tenant_id", tenantId);
   if (updateError) throw updateError;
   return { taskId: task.id, projectId: task.project_id, title: task.title, owner, approver: approverId, decision: input.decision, previous: review.from, status: nextStatus, progress, realWorld, message };
+}
+
+export type EvidenceInput = { summary: string; doneOn: string; links?: string[]; files?: string[]; notes?: string };
+
+/** Pure checks on an employee's evidence; returns the problems in words. */
+export function evidenceProblems(evidence: Partial<EvidenceInput> | null | undefined, today = new Date().toISOString().slice(0, 10)): string[] {
+  const problems: string[] = [];
+  const summary = String(evidence?.summary || "").trim();
+  if (summary.length < 20) problems.push("evidence.summary: اكتب ما نُفّذ فعلاً (20 حرفاً على الأقل)");
+  const doneOn = String(evidence?.doneOn || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(doneOn)) problems.push("evidence.doneOn: تاريخ التنفيذ بصيغة YYYY-MM-DD");
+  else if (doneOn > today) problems.push("evidence.doneOn: لا يكون تاريخ التنفيذ في المستقبل");
+  const links = (evidence?.links || []).map((v) => String(v).trim()).filter(Boolean);
+  const files = (evidence?.files || []).map((v) => String(v).trim()).filter(Boolean);
+  const notes = String(evidence?.notes || "").trim();
+  if (!links.length && !files.length && notes.length < 10) problems.push("evidence.links / evidence.files / evidence.notes: أرفق دليلاً واحداً على الأقل (رابط أو ملف أو ملاحظة 10 أحرف)");
+  return problems;
+}
+
+/**
+ * Owner-execution policy (5/12): the step's own employee closes a real-world
+ * step with evidence. A step outside the Chairman's three categories becomes
+ * DONE at once and Sultan / the project lead review it after the fact (they
+ * may reopen it with reject). A step in one of the categories (spend,
+ * external send, legal signature) is recorded as prepared and waits on the
+ * Chairman for that act only.
+ */
+export async function completeStep(agentId: string, input: { taskId: string; evidence: EvidenceInput; master?: boolean }, tenantId = getTenantId()) {
+  const client = getSupabaseAdmin();
+  if (!client) throw new Error("يتطلب قاعدة البيانات.");
+  const problems = evidenceProblems(input.evidence);
+  if (problems.length) throw new Error(`الدليل ناقص: ${problems.join("؛ ")}.`);
+  const { data, error } = await client.from("tasks").select("id,project_id,title,description,status,owner_role,progress_percent,metadata").eq("id", input.taskId).eq("tenant_id", tenantId).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error("الخطوة غير موجودة.");
+  const task = data as StepRow;
+  const owner = stepAgent(task);
+  if (owner !== agentId && !input.master) throw new Error("هذه الخطوة ليست مسندة إليك؛ يغلقها مسؤولها فقط.");
+  if (isDuplicateStep(task)) throw new Error("هذه الخطوة مدموجة في خطوة أخرى.");
+  const status = String(task.status).toUpperCase();
+  if (status === "ON_HOLD") throw new Error(`الخطوة موقوفة${meta(task).heldBy ? ` بقرار ${agentName(String(meta(task).heldBy))}: ${String(meta(task).holdNote || "")}` : ""}.`);
+  if (status === "WAITING_FUNDING") throw new Error("خطوة صرف: لا تُنفَّذ قبل قرار سلسلة الصرف.");
+  if (status === "DONE" || status === "ARCHIVED") throw new Error("الخطوة مغلقة بالفعل.");
+  if (!isRealWorldTask(task)) throw new Error("خطوة داخلية: سلّم مخرجها (action: deliver) ويعتمدها قائد المشروع أو سلطان.");
+  const metadata = meta(task);
+  const now = new Date().toISOString();
+  const evidence = {
+    summary: input.evidence.summary.trim().slice(0, 4000),
+    doneOn: input.evidence.doneOn.trim(),
+    links: (input.evidence.links || []).map((v) => String(v).trim()).filter(Boolean).slice(0, 40),
+    files: (input.evidence.files || []).map((v) => String(v).trim()).filter(Boolean).slice(0, 40),
+    notes: input.evidence.notes ? String(input.evidence.notes).trim().slice(0, 2000) : null,
+    by: agentId,
+    at: now,
+  };
+  const category = chairmanCategory(task);
+  const base: Record<string, unknown> = {
+    ...metadata,
+    assignedAgent: owner,
+    requiresChairman: category || "none",
+    evidence,
+    evidenceHistory: [...(Array.isArray(metadata.evidenceHistory) ? metadata.evidenceHistory.slice(-4) : []), { at: now, by: agentId, summary: evidence.summary.slice(0, 300) }],
+    ...(typeof metadata.output === "string" ? {} : { output: evidence.summary, outputBy: agentId, outputAt: now, outputSources: [...evidence.links, ...evidence.files].slice(0, 40) }),
+  };
+  let nextStatus: string;
+  let progress: number;
+  let message: string;
+  if (category) {
+    nextStatus = "REVIEW";
+    progress = REAL_WORLD_AGENT_PROGRESS_CAP;
+    Object.assign(base, { awaitingChairman: category, readyForOwner: true, preparedBy: agentId, preparedAt: now, awaitingApproval: false });
+    message = `سُجّل ما نفّذته. بقي إجراء واحد لرئيس المجلس: «${chairmanActionLabels[category]}» (${chairmanCategoryLabels[category]})، ثم تُغلق الخطوة.`;
+  } else {
+    nextStatus = "DONE";
+    progress = 100;
+    Object.assign(base, { executedBy: agentId, executedAt: now, evidenceNote: evidence.summary, evidenceDoneOn: evidence.doneOn, reviewPending: true, awaitingApproval: false });
+    delete base.readyForOwner;
+    delete base.awaitingChairman;
+    message = "أُغلقت الخطوة بدليلك: منجزة 100%. يراجعها سلطان أو قائد المشروع بعد الإنجاز وقد يعيد فتحها بملاحظة.";
+  }
+  const { error: updateError } = await client.from("tasks").update({
+    status: nextStatus,
+    progress_percent: progress,
+    metadata: base,
+    updated_at: now,
+    ...(nextStatus === "DONE" ? { completed_at: now } : {}),
+  }).eq("id", task.id).eq("tenant_id", tenantId);
+  if (updateError) throw updateError;
+  return { taskId: task.id, projectId: task.project_id, title: task.title, owner, previous: { status, progress: Number(task.progress_percent || 0) }, status: nextStatus, progress, requiresChairman: category, awaitingChairman: category, message };
+}
+
+/** The note written on steps moved back to their owners by the 5/12 policy. */
+export const OWNER_POLICY_NOTE = "التنفيذ على المسؤول — سياسة 5/12";
+
+export type PolicyMigrationItem = {
+  taskId: string; projectId: string | null; projectNumber: number | null; title: string; owner: string; ownerName: string;
+  from: { status: string; progress: number; dueDate: string | null }; to: { status: string; progress: number; dueDate: string | null };
+  chairmanCategory: ChairmanCategory | null; waitsOnChairman: boolean; reason: string;
+};
+
+/**
+ * Pure: what the 5/12 policy does to one step that waited on the Chairman's
+ * proof under the old rule (real-world, REVIEW or readyForOwner, not closed,
+ * not held, not spend-gated). Null when the step is not affected or was
+ * already migrated. A step of the Chairman's categories keeps waiting on him
+ * only when its owner already prepared the deliverable; otherwise it goes back
+ * to the owner like every other step. Nothing is marked DONE here.
+ */
+export function planPolicyMigration(task: StepRow, today = new Date().toISOString().slice(0, 10)): Omit<PolicyMigrationItem, "projectNumber" | "ownerName"> | null {
+  const metadata = meta(task);
+  const status = String(task.status).toUpperCase();
+  if (!isRealWorldTask(task) || isDuplicateStep(task)) return null;
+  if (["DONE", "ARCHIVED", "ON_HOLD", "WAITING_FUNDING", "BLOCKED"].includes(status)) return null;
+  if (metadata.policy0512) return null;
+  if (status !== "REVIEW" && !metadata.readyForOwner) return null;
+  const category = chairmanCategory(task);
+  const progress = Number(task.progress_percent || 0);
+  const from = { status, progress, dueDate: task.due_date ? String(task.due_date).slice(0, 10) : null };
+  const prepared = typeof metadata.output === "string" && metadata.output.trim().length >= 40;
+  if (category && prepared) {
+    return { taskId: task.id, projectId: task.project_id, title: task.title, owner: stepAgent(task), from, to: { status: "REVIEW", progress, dueDate: from.dueDate }, chairmanCategory: category, waitsOnChairman: true, reason: `مُعدّة وتنتظر رئيس المجلس لـ«${chairmanActionLabels[category]}» فقط` };
+  }
+  const due = new Date(Date.parse(today) + 3 * 86_400_000).toISOString().slice(0, 10);
+  const nextStatus = progress > 0 || typeof metadata.output === "string" ? "IN_PROGRESS" : "TODO";
+  return {
+    taskId: task.id, projectId: task.project_id, title: task.title, owner: stepAgent(task), from,
+    to: { status: nextStatus, progress: Math.min(progress, 50), dueDate: due },
+    chairmanCategory: category, waitsOnChairman: false,
+    reason: category ? `أُعيدت للمسؤول للتجهيز والتنفيذ؛ بعدها تنتظر رئيس المجلس لـ«${chairmanActionLabels[category]}» فقط` : "أُعيدت للمسؤول: ينفّذها ويغلقها بدليل",
+  };
+}
+
+/**
+ * Applies (or, by default, only reports) the 5/12 policy to the steps that
+ * waited on the Chairman's proof. Idempotent: a migrated step carries
+ * metadata.policy0512 and is never touched again.
+ */
+export async function migrateOwnerExecutionPolicy(options: { apply?: boolean; actor?: string; notify?: Notify; tenantId?: string } = {}) {
+  const tenantId = options.tenantId || getTenantId();
+  const { client, projects, tasks } = await loadSteps(tenantId);
+  const numberOf = new Map(projects.map((p) => [String(p.id), (p.project_number as number | null) ?? null]));
+  const statusOf = new Map(projects.map((p) => [String(p.id), String(p.status || "").toUpperCase()]));
+  const today = new Date().toISOString().slice(0, 10);
+  const now = new Date().toISOString();
+  const items: PolicyMigrationItem[] = [];
+  for (const task of tasks) {
+    if (["CANCELLED", "ARCHIVED", "CLOSED", "COMPLETED"].includes(statusOf.get(String(task.project_id)) || "")) continue;
+    const plan = planPolicyMigration(task, today);
+    if (!plan) continue;
+    const item = { ...plan, projectNumber: numberOf.get(String(task.project_id)) ?? null, ownerName: agentName(plan.owner) };
+    items.push(item);
+    if (!options.apply || !client) continue;
+    const metadata = meta(task);
+    const next: Record<string, unknown> = {
+      ...metadata,
+      assignedAgent: plan.owner,
+      requiresChairman: plan.chairmanCategory || "none",
+      policy0512: { at: now, by: options.actor || "policy-0512", from: plan.from, to: plan.to, reason: plan.reason },
+      policyNote: OWNER_POLICY_NOTE,
+    };
+    if (plan.waitsOnChairman) {
+      next.awaitingChairman = plan.chairmanCategory;
+      next.readyForOwner = true;
+    } else {
+      delete next.readyForOwner;
+      delete next.awaitingChairman;
+      delete next.awaitingApproval;
+      delete next.leadApprovedBy;
+      delete next.leadApprovedAt;
+      next.returnedBy = options.actor || "policy-0512";
+      next.returnedAt = now;
+      next.returnNote = OWNER_POLICY_NOTE;
+      delete next.escalatedOn;
+    }
+    const { error } = await client.from("tasks").update({
+      status: plan.to.status,
+      progress_percent: plan.to.progress,
+      due_date: plan.to.dueDate,
+      metadata: next,
+      updated_at: now,
+    }).eq("id", task.id).eq("tenant_id", tenantId).eq("status", task.status);
+    if (error) throw error;
+    if (options.notify && !plan.waitsOnChairman) {
+      await options.notify(plan.owner, `${OWNER_POLICY_NOTE}: ${ownerReminder({ ...task, metadata: next }, item.projectNumber, `عادت إليك للتنفيذ، والموعد الجديد ${plan.to.dueDate}`)}`).catch(() => undefined);
+    }
+  }
+  if (options.apply && options.notify && items.length) {
+    await options.notify("sultan", `${OWNER_POLICY_NOTE}: أُعيدت ${items.filter((i) => !i.waitsOnChairman).length} خطوة فعلية لمسؤوليها للتنفيذ بأنفسهم (موعد جديد +3 أيام)، و${items.filter((i) => i.waitsOnChairman).length} تنتظر رئيس المجلس لصرف أو إرسال خارجي أو توقيع. تُغلق الخطوة بدليل المسؤول، وتراجعها أنت أو قائد المشروع بعد الإنجاز (approve | reject).`).catch(() => undefined);
+  }
+  return { applied: Boolean(options.apply), count: items.length, items };
 }
 
 const KEEP_ON_DECISION = new Set(["IN_PROGRESS", "REVIEW", "DONE", "ARCHIVED", "WAITING_FUNDING", "ON_HOLD"]);
@@ -623,7 +903,7 @@ export async function restoreProgressedSteps(snapshot: Array<{ id: string; statu
 }
 
 /** Master-only correction of a step: reassign its owner or fix its execution kind. */
-export async function updateStepRouting(input: { taskId: string; agentId?: string; executionKind?: "INTERNAL" | "REAL_WORLD"; dueDate?: string; actor: string }, tenantId = getTenantId()) {
+export async function updateStepRouting(input: { taskId: string; agentId?: string; executionKind?: "INTERNAL" | "REAL_WORLD"; requiresChairman?: ChairmanCategory | "none"; dueDate?: string; actor: string }, tenantId = getTenantId()) {
   const client = getSupabaseAdmin();
   if (!client) throw new Error("يتطلب قاعدة البيانات.");
   const { data, error } = await client.from("tasks").select("id,status,metadata").eq("id", input.taskId).eq("tenant_id", tenantId).maybeSingle();
@@ -638,10 +918,11 @@ export async function updateStepRouting(input: { taskId: string; agentId?: strin
     ...metadata,
     ...(input.agentId ? { assignedAgent: input.agentId, reassignedBy: input.actor, reassignedAt: new Date().toISOString() } : {}),
     ...(input.executionKind ? { executionKind: input.executionKind } : {}),
+    ...(input.requiresChairman ? { requiresChairman: input.requiresChairman, requiresChairmanSetBy: input.actor } : {}),
   };
   const { error: updateError } = await client.from("tasks").update({ metadata: next, updated_at: new Date().toISOString(), ...(input.dueDate ? { due_date: input.dueDate } : {}) }).eq("id", input.taskId).eq("tenant_id", tenantId);
   if (updateError) throw updateError;
-  return { taskId: input.taskId, agent: stepAgent({ owner_role: null, metadata: next }), executionKind: next.executionKind || "INTERNAL", dueDate: input.dueDate || null };
+  return { taskId: input.taskId, agent: stepAgent({ owner_role: null, metadata: next }), executionKind: next.executionKind || "INTERNAL", requiresChairman: (next as Record<string, unknown>).requiresChairman || null, dueDate: input.dueDate || null };
 }
 
 /** The planning role written on a step added for an employee (display only; assignedAgent decides). */

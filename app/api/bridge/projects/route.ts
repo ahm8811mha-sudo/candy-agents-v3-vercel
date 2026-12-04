@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { addProjectStep, correctStep, projectStepsReport, updateStepRouting } from "@/lib/company/projectSteps";
+import { addProjectStep, correctStep, migrateOwnerExecutionPolicy, projectStepsReport, updateStepRouting } from "@/lib/company/projectSteps";
 import { appendWorkEvent } from "@/lib/company/workEvents";
 import { isBridgeAgent } from "@/lib/company/agentBridge";
 import { notifyAgent, openProjectSpendStep, recordRelayedOwnerRejection, runProjectSweep } from "@/lib/company/projectStepsBridge";
@@ -50,8 +50,12 @@ const bodySchema = z.discriminatedUnion("action", [
     taskId: z.string().trim().min(3).max(160),
     agentId: z.string().trim().min(3).max(40).optional(),
     executionKind: z.enum(["INTERNAL", "REAL_WORLD"]).optional(),
+    /** The Chairman category ("none" = the owner executes and closes it with evidence). */
+    requiresChairman: z.enum(["spend", "external_send", "legal_signature", "none"]).optional(),
     dueDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   }),
+  /** Owner-execution policy 5/12: move steps that waited on the Chairman's proof back to their owners (dry run unless apply). */
+  z.object({ action: z.literal("owner_execution_policy"), apply: z.boolean().optional() }),
   /** Correct a step's review record: revoke an approval recorded in error, hold or release the step by decision. */
   z.object({
     action: z.literal("correct_step"),
@@ -100,6 +104,15 @@ export async function POST(req: NextRequest) {
       const { listApprovals } = await import("@/lib/approvals");
       const { linkRadarRequestsToProjects } = await import("@/lib/company/radarProject");
       return NextResponse.json({ ok: true, result: await linkRadarRequestsToProjects(listApprovals(undefined, { includeArchived: true }) as never) });
+    }
+    if (body.action === "owner_execution_policy") {
+      const result = await migrateOwnerExecutionPolicy({ apply: body.apply === true, actor: "bridge-master", notify: notifyAgent });
+      if (body.apply) {
+        for (const item of result.items) {
+          await appendWorkEvent({ entityType: "task", entityId: item.taskId, actor: "bridge-master", action: "step_policy_0512", fromState: item.from.status, toState: item.to.status, note: `${item.title}: ${item.reason}`.slice(0, 600), evidence: null }).catch(() => undefined);
+        }
+      }
+      return NextResponse.json({ ok: true, result });
     }
     if (body.action === "update_step") {
       if (body.agentId && !isBridgeAgent(body.agentId)) throw new Error("موظف غير معروف.");

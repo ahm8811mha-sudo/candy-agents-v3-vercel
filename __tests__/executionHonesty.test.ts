@@ -5,8 +5,7 @@ import {
   isOwnerConfirmed,
   isRealWorldTask,
   summarizeExecutionHonesty,
-  taskExecutionState,
-} from "@/lib/company/executionHonesty";
+  taskExecutionState, awaitingChairman, chairmanCategory, isEmployeeExecuted } from "@/lib/company/executionHonesty";
 
 describe("classifyExecutionKind", () => {
   it("marks funding-bearing steps as REAL_WORLD regardless of wording", () => {
@@ -28,15 +27,37 @@ describe("classifyExecutionKind", () => {
 });
 
 describe("taskExecutionState", () => {
-  it("a real-world task is only REAL_DONE with owner confirmation", () => {
+  it("a real-world task is only REAL_DONE with the owner's evidence or the Chairman's confirmation", () => {
     const base = { metadata: { executionKind: "REAL_WORLD" } };
-    expect(taskExecutionState({ ...base, status: "DONE" })).toBe("PLAN_READY");
+    expect(taskExecutionState({ ...base, status: "DONE" })).toBe("IN_PROGRESS");
+    const evidence = { executedBy: "fahad", evidenceNote: "اختير المصنع ووثّق القرار", evidenceDoneOn: "2026-12-05" };
+    expect(taskExecutionState({ status: "DONE", metadata: { executionKind: "REAL_WORLD", ...evidence } })).toBe("REAL_DONE");
+    // The Chairman's categories never close on the employee's evidence alone.
+    expect(taskExecutionState({ status: "DONE", metadata: { executionKind: "REAL_WORLD", requiresChairman: "legal_signature", ...evidence } })).toBe("IN_PROGRESS");
     expect(taskExecutionState({ status: "DONE", metadata: { executionKind: "REAL_WORLD", ownerConfirmed: true } })).toBe("REAL_DONE");
     expect(taskExecutionState({ status: "DONE", metadata: { executionKind: "REAL_WORLD", ownerConfirmed: "true" } })).toBe("REAL_DONE");
   });
 
-  it("REVIEW on a real-world task reads as plan-ready, not done", () => {
-    expect(taskExecutionState({ status: "REVIEW", metadata: { executionKind: "REAL_WORLD", readyForOwner: true } })).toBe("PLAN_READY");
+  it("only a step waiting on one of the Chairman's three categories reads as plan-ready", () => {
+    expect(taskExecutionState({ status: "REVIEW", metadata: { executionKind: "REAL_WORLD", readyForOwner: true } })).toBe("IN_PROGRESS");
+    expect(taskExecutionState({ status: "REVIEW", metadata: { executionKind: "REAL_WORLD", awaitingChairman: "external_send" } })).toBe("PLAN_READY");
+  });
+
+  it("classifies the Chairman's categories", () => {
+    expect(chairmanCategory({ title: "اختيار المصنع والمنتجات" })).toBeNull();
+    expect(chairmanCategory({ title: "إطلاق التجربة الميدانية" })).toBeNull();
+    expect(chairmanCategory({ title: "مراجعة الامتثال والتعاقد" })).toBe("legal_signature");
+    expect(chairmanCategory({ title: "التواصل مع المصانع الخمسة" })).toBe("external_send");
+    expect(chairmanCategory({ title: "عينات", metadata: { estimatedCostSAR: 500 } })).toBe("spend");
+    expect(chairmanCategory({ title: "مراجعة الامتثال والتعاقد", metadata: { requiresChairman: "none" } })).toBeNull();
+    expect(chairmanCategory({ title: "تحليل", metadata: { requiresChairman: "external_send" } })).toBe("external_send");
+  });
+
+  it("employee evidence needs who, a real note and is refused for the Chairman's categories", () => {
+    expect(isEmployeeExecuted({ status: "DONE", metadata: { executedBy: "fahad", evidenceNote: "قصير" } })).toBe(false);
+    expect(isEmployeeExecuted({ status: "DONE", metadata: { executedBy: "fahad", evidenceNote: "نُفّذ الاختيار ووثّق" } })).toBe(true);
+    expect(isEmployeeExecuted({ status: "DONE", metadata: { executedBy: "fahad", evidenceNote: "نُفّذ الاختيار ووثّق", requiresChairman: "spend" } })).toBe(false);
+    expect(awaitingChairman({ status: "REVIEW", metadata: { awaitingChairman: "bogus" } })).toBeNull();
   });
 
   it("funding and hold states win over kind", () => {
@@ -55,14 +76,14 @@ describe("summarizeExecutionHonesty", () => {
     const summary = summarizeExecutionHonesty([
       { status: "DONE", metadata: {} },
       { status: "DONE", metadata: { executionKind: "REAL_WORLD" } },
-      { status: "REVIEW", metadata: { executionKind: "REAL_WORLD", readyForOwner: true } },
+      { status: "REVIEW", metadata: { executionKind: "REAL_WORLD", awaitingChairman: "legal_signature" } },
       { status: "DONE", metadata: { executionKind: "REAL_WORLD", ownerConfirmed: true } },
     ]);
     expect(summary.totalTasks).toBe(4);
     expect(summary.internalDone).toBe(1);
     expect(summary.realWorldTotal).toBe(3);
     expect(summary.realWorldConfirmed).toBe(1);
-    expect(summary.planReady).toBe(2);
+    expect(summary.planReady).toBe(1);
     expect(summary.honestProgress).toBe(50);
   });
 

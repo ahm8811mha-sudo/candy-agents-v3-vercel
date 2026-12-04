@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findDuplicateSteps, isOverdueStep, planStepSweep, sameWork, stepAgent, type StepRow } from "./projectSteps";
+import { evidenceProblems, findDuplicateSteps, isOverdueStep, OWNER_POLICY_NOTE, planPolicyMigration, planStepSweep, sameWork, stepAgent, stepWaitingOn, type StepRow } from "./projectSteps";
 
 const step = (id: string, title: string, owner_role: string, extra: Partial<StepRow> = {}): StepRow => ({
   id, project_id: "p5", title, owner_role, status: "BLOCKED", due_date: "2026-08-20", metadata: {}, ...extra,
@@ -55,7 +55,9 @@ describe("project steps", () => {
 
   it("counts BLOCKED steps as overdue, but not real-world steps waiting on the owner", () => {
     expect(isOverdueStep({ status: "BLOCKED", due_date: "2026-08-01", metadata: {} }, "2026-11-24")).toBe(true);
-    expect(isOverdueStep({ status: "REVIEW", due_date: "2026-08-01", metadata: { readyForOwner: true } }, "2026-11-24")).toBe(false);
+    expect(isOverdueStep({ status: "REVIEW", due_date: "2026-08-01", metadata: { awaitingChairman: "legal_signature" } }, "2026-11-24")).toBe(false);
+    // Under the 5/12 policy a step merely "ready for the owner" is the employee's and runs late.
+    expect(isOverdueStep({ status: "REVIEW", due_date: "2026-08-01", metadata: { readyForOwner: true } }, "2026-11-24")).toBe(true);
     expect(isOverdueStep({ status: "DONE", due_date: "2026-08-01", metadata: {} }, "2026-11-24")).toBe(false);
   });
 
@@ -121,5 +123,54 @@ describe("held steps", () => {
     const { isOverdueStep } = await import("./projectSteps");
     expect(isOverdueStep({ status: "ON_HOLD", due_date: "2026-11-01", metadata: { heldBy: "sultan" } }, "2026-11-29")).toBe(false);
     expect(isOverdueStep({ status: "IN_PROGRESS", due_date: "2026-11-01", metadata: {} }, "2026-11-29")).toBe(true);
+  });
+});
+
+describe("owner-execution policy 5/12", () => {
+  const legacy = (id: string, title: string, agent: string, extra: Partial<StepRow> = {}): StepRow => ({
+    id, project_id: "p7", title, owner_role: null, status: "REVIEW", progress_percent: 60, due_date: "2026-09-05",
+    metadata: { executionKind: "REAL_WORLD", readyForOwner: true, assignedAgent: agent }, ...extra,
+  });
+
+  it("moves a step that waited on the Chairman's proof back to its owner with a fresh due date", () => {
+    const plan = planPolicyMigration(legacy("s1", "اختيار المصنع والمنتجات", "fahad"), "2026-12-05")!;
+    expect(plan.waitsOnChairman).toBe(false);
+    expect(plan.chairmanCategory).toBeNull();
+    expect(plan.from).toEqual({ status: "REVIEW", progress: 60, dueDate: "2026-09-05" });
+    expect(plan.to).toEqual({ status: "IN_PROGRESS", progress: 50, dueDate: "2026-12-08" });
+    expect(OWNER_POLICY_NOTE).toBe("التنفيذ على المسؤول — سياسة 5/12");
+  });
+
+  it("keeps a prepared legal step waiting on the Chairman, and returns an unprepared one to its owner", () => {
+    const unprepared = planPolicyMigration(legacy("s2", "مراجعة الامتثال والتعاقد", "hares"), "2026-12-05")!;
+    expect(unprepared.chairmanCategory).toBe("legal_signature");
+    expect(unprepared.waitsOnChairman).toBe(false);
+    expect(unprepared.to.status).toBe("IN_PROGRESS");
+    const prepared = planPolicyMigration(legacy("s3", "مراجعة الامتثال والتعاقد", "hares", { metadata: { executionKind: "REAL_WORLD", readyForOwner: true, assignedAgent: "hares", output: "مسودة العقد جاهزة للتوقيع مع كل البنود المراجعة والملاحق" } }), "2026-12-05")!;
+    expect(prepared.waitsOnChairman).toBe(true);
+    expect(prepared.to.status).toBe("REVIEW");
+  });
+
+  it("never touches held, spend, closed, internal or already-migrated steps, and never marks DONE", () => {
+    expect(planPolicyMigration(legacy("h", "تشغيل اختبار الطلب", "noura", { status: "ON_HOLD" }))).toBeNull();
+    expect(planPolicyMigration(legacy("f", "عينات", "khalid", { status: "WAITING_FUNDING" }))).toBeNull();
+    expect(planPolicyMigration(legacy("d", "تم", "khalid", { status: "DONE" }))).toBeNull();
+    expect(planPolicyMigration(legacy("i", "تحليل", "khalid", { metadata: { readyForOwner: true } }))).toBeNull();
+    expect(planPolicyMigration(legacy("m", "تحليل", "khalid", { metadata: { executionKind: "REAL_WORLD", readyForOwner: true, policy0512: {} } }))).toBeNull();
+    const plan = planPolicyMigration(legacy("z", "إطلاق التجربة الميدانية", "hares", { progress_percent: 0 }), "2026-12-05")!;
+    expect(plan.to.status).toBe("TODO");
+  });
+
+  it("requires real evidence: what was done, a date that is not in the future, and a link, file or note", () => {
+    expect(evidenceProblems({ summary: "اختير مصنع الراشد ووقّع محضر الاختيار", doneOn: "2026-12-05", links: ["https://example.com/x"] }, "2026-12-05")).toEqual([]);
+    expect(evidenceProblems({ summary: "تم", doneOn: "2026-12-05", notes: "ملاحظة كافية الطول" }, "2026-12-05")).toHaveLength(1);
+    expect(evidenceProblems({ summary: "اختير مصنع الراشد ووقّع محضر الاختيار", doneOn: "2026-12-09", files: ["a.pdf"] }, "2026-12-05")).toHaveLength(1);
+    expect(evidenceProblems({ summary: "اختير مصنع الراشد ووقّع محضر الاختيار", doneOn: "2026-12-05" }, "2026-12-05")).toHaveLength(1);
+    expect(evidenceProblems(null, "2026-12-05").length).toBe(3);
+  });
+
+  it("labels who a step waits on in owner-facing words", () => {
+    expect(stepWaitingOn(legacy("a", "اختيار المصنع", "fahad", { status: "IN_PROGRESS" }))).toBe("بانتظار تنفيذ فهد");
+    expect(stepWaitingOn(legacy("b", "التواصل مع المصانع", "khalid", { metadata: { executionKind: "REAL_WORLD", assignedAgent: "khalid", awaitingChairman: "external_send" } }))).toContain("الإرسال الخارجي ينتظر موافقة رئيس المجلس");
   });
 });
