@@ -143,7 +143,7 @@ export function buildOfficeDashboard(input: { report: StepsReportLike; spendQueu
       if (!OPEN_STEP.has(status)) continue;
       const base = { id: s.id, kind: "step" as const, title: s.title, projectNumber: p.number, projectHref: projectHref(p.id), ownerId: s.agent, ownerName: personName(s.agent), href: projectHref(p.id), hrefLabel: "افتح المشروع" };
       if (status === "ON_HOLD") {
-        stuck.push({ ...base, tone: "wait", reason: "held", reasonLabel: s.heldBy ? `موقوفة بقرار ${personName(s.heldBy)}` : "موقوفة بقرار", since: s.heldAt || s.updatedAt, note: s.holdNote, escalation: "لا تصعيد: تنتظر قرار إعادة الفتح، لا صاحبها.", deadline: null });
+        stuck.push({ ...base, tone: "wait", reason: "held", reasonLabel: s.heldBy ? `موقوفة بقرار ${personName(s.heldBy)}` : "موقوفة", since: s.heldAt || s.updatedAt, note: s.holdNote, escalation: s.heldBy ? "لا تصعيد: تنتظر قرار إعادة الفتح، لا صاحبها." : "لا تصعيد: الخطوة موقوفة.", deadline: null });
       } else if (s.overdue) {
         const nextDay = new Date(Date.parse(now.toISOString().slice(0, 10)) + DAY).toISOString().slice(0, 10);
         stuck.push({ ...base, tone: "late", reason: "overdue", reasonLabel: `متأخرة منذ ${s.dueDate}`, since: s.dueDate, note: null,
