@@ -6,6 +6,8 @@ import { hydrateChairmanCommands } from "@/lib/company/chairmanCommands";
 import { buildDecisionDesk } from "@/lib/company/decisionDesk";
 import { createMeetingMinutes } from "@/lib/executiveOffice";
 import { getAgent } from "@/lib/company/agents";
+import { getMeetingsStore } from "@/lib/company/meetingsStore";
+import { meetingList } from "@/lib/company/meetings";
 
 export const dynamic = "force-dynamic";
 
@@ -27,9 +29,17 @@ export async function GET(req: NextRequest) {
     if (!minuteRows.error) { minutes = minuteRows.data || []; available = true; }
     if (!eventRows.error) events = eventRows.data || [];
   }
+  // Team meetings (new): live minutes with contributions and decisions. A closed meeting is also mirrored into the
+  // old minutes table; those mirrors are hidden from the old list so nothing shows twice.
+  let meetings: unknown[] = [];
+  let meetingsAvailable = false;
+  try { meetings = await meetingList(getMeetingsStore(), auth.context.tenantId); meetingsAvailable = true; } catch { /* tables not applied yet */ }
+  minutes = (minutes as Array<{ action_items?: unknown }>).filter((m) => !(Array.isArray(m.action_items) && m.action_items.some((a) => (a as { kind?: string })?.kind === "team_meeting")));
   return NextResponse.json({
     ok: true,
     available,
+    meetings,
+    meetingsAvailable,
     daily: { at: desk.digestAt, agenda: desk.cards.map((card) => ({ id: card.id, question: card.question, owner: card.ownerName })), waiting: desk.waiting, overdue: desk.overdue.length },
     minutes,
     events,

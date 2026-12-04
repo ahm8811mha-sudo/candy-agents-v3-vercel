@@ -23,7 +23,7 @@ const rooms = [
 ];
 const secondary = [
   ["/inbox", "ملفات القرار التفصيلية"], ["/ideas", "الأفكار والدراسات"], ["/projects", "المشاريع والتنفيذ"],
-  ["/decisions-followup", "متابعة القرارات"], ["/departments", "أدوات الأقسام"], ["/company", "هيكل الشركة"],
+  ["/policies", "سياسات الشركة"], ["/decisions-followup", "متابعة القرارات"], ["/departments", "أدوات الأقسام"], ["/company", "هيكل الشركة"],
   ["/sales", "المتجر والمبيعات"], ["/operations", "سجل العمليات"], ["/status", "حالة النظام"],
 ];
 /** The top bar names every company tool; a nested route is listed before its parent so it wins. */

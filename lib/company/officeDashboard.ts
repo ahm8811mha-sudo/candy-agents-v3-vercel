@@ -20,7 +20,7 @@ export type KpiValues = Record<KpiKey, number | null>;
 
 export type DashboardKpi = { key: KpiKey; label: string; value: number | null; unit: "" | "%"; tone: Tone; delta: number | null; href: string; hint: string };
 
-export type ActionItem = { id: string; kind: "spend" | "command" | "proof"; title: string; detail: string; amountSAR: number | null; since: string | null; href: string; hrefLabel: string; secondaryHref?: string; secondaryLabel?: string };
+export type ActionItem = { id: string; kind: "spend" | "command" | "proof" | "policy"; title: string; detail: string; amountSAR: number | null; since: string | null; href: string; hrefLabel: string; secondaryHref?: string; secondaryLabel?: string };
 
 export type StuckItem = {
   id: string; kind: "step" | "spend"; tone: Tone; reason: "overdue" | "held" | "blocked" | "funding" | "spend";
@@ -49,6 +49,8 @@ export type ReportProject = {
 };
 export type StepsReportLike = { totals: { projects: number; stuckSteps: number; overdueSteps: number }; projects: ReportProject[] };
 export type CommandLike = { id: string; text: string; status: string; updatedAt: string; ownerAgentId: string };
+/** A policy reviewed and submitted by Sultan, waiting for the chairman's approval in the site. */
+export type PolicyAwaiting = { id: string; departmentName: string; title: string; version: number; submittedAt: string | null; reviewedByName: string };
 export type KpiSnapshot = { date: string; values: Partial<KpiValues> };
 
 const CLOSED_PROJECT = new Set(["REJECTED", "CANCELLED", "ARCHIVED", "CLOSED", "COMPLETED"]);
@@ -93,7 +95,7 @@ export function weekBaseline(snapshots: KpiSnapshot[], now: Date): KpiSnapshot |
   return best;
 }
 
-export function buildOfficeDashboard(input: { report: StepsReportLike; spendQueue: SpendQueueItem[]; commands: CommandLike[]; snapshots?: KpiSnapshot[]; now?: Date }): OfficeDashboard {
+export function buildOfficeDashboard(input: { report: StepsReportLike; spendQueue: SpendQueueItem[]; commands: CommandLike[]; policies?: PolicyAwaiting[]; snapshots?: KpiSnapshot[]; now?: Date }): OfficeDashboard {
   const now = input.now || new Date();
   const { report, spendQueue } = input;
   const live = (p: ReportProject) => p.steps.filter((s) => !s.duplicateOf);
@@ -107,7 +109,7 @@ export function buildOfficeDashboard(input: { report: StepsReportLike; spendQueu
     progress: progressValues.length ? Math.round(progressValues.reduce((a, b) => a + b, 0) / progressValues.length) : null,
     overdueSteps: report.totals.overdueSteps,
     stuckSteps: report.totals.stuckSteps,
-    awaitingChairman: ownerSpend.length + awaitingCommands.length,
+    awaitingChairman: ownerSpend.length + awaitingCommands.length + (input.policies || []).length,
     openSpend: spendQueue.length,
   };
   const baseline = weekBaseline(input.snapshots || [], now);
@@ -129,6 +131,7 @@ export function buildOfficeDashboard(input: { report: StepsReportLike; spendQueu
   const needsAction: ActionItem[] = [
     ...ownerSpend.map((item) => ({ id: item.id, kind: "spend" as const, title: item.subject, detail: `طلب صرف أكمل سلسلة المراجعة${item.stuck ? ` · متأخر ${item.overdueHours} س عن المهلة` : ""}`, amountSAR: item.amountSAR, since: item.stageSince, href: item.fileHref, hrefLabel: "افتح ملف الصرف", secondaryHref: "/decisions", secondaryLabel: "ملف القرارات" })),
     ...awaitingCommands.map((c) => ({ id: c.id, kind: "command" as const, title: c.text.slice(0, 200), detail: "أمر ينتظر قرارك", amountSAR: null, since: c.updatedAt, href: `/commands#${c.id}`, hrefLabel: "افتح الأمر" })),
+    ...(input.policies || []).map((p) => ({ id: p.id, kind: "policy" as const, title: `سياسة ${p.departmentName}: ${p.title}`, detail: `دُققت (${p.reviewedByName}) ورفعها سلطان لاعتمادك النهائي · الإصدار ${p.version}`, amountSAR: null, since: p.submittedAt, href: `/policies/${encodeURIComponent(p.id)}`, hrefLabel: "راجع السياسة واعتمدها", secondaryHref: "/policies", secondaryLabel: "كل السياسات" })),
     // Owner-execution policy (5/12): only a prepared step in one of the
     // Chairman's three categories waits on him; every other step is its owner's.
     ...report.projects.filter((p) => !CLOSED_PROJECT.has(p.status.toUpperCase())).flatMap((p) => live(p)
