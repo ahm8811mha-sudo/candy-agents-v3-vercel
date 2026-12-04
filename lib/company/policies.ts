@@ -58,6 +58,11 @@ export async function runPolicyAction(deps: PolicyDeps, actor: string, action: P
       unapplied.push({ field: "meetingId", reason: "الاجتماع غير موجود؛ لم تُربط السياسة به." });
       data.meetingId = undefined;
     }
+    if (existing && existing.content === data.content && existing.title === data.title && data.meetingId && data.meetingId !== existing.meetingId) {
+      // Same text, newly tied to a meeting: link it without creating a version.
+      if (!dryRun) await store.savePolicy({ ...existing, meetingId: data.meetingId, updatedAt: iso });
+      return { result: { policyId: id, version: existing.version, status: existing.status, versionCreated: false, meetingLinked: true }, unapplied, dryRun };
+    }
     if (existing && existing.content === data.content && existing.title === data.title) {
       const returned = existing.status === "DRAFT" && existing.chairmanNote;
       return { result: { policyId: id, version: existing.version, status: existing.status, versionCreated: false, note: returned ? "المحتوى مطابق للنسخة المعادة من الرئيس؛ عدّله بحسب ملاحظته ثم أعد الإرسال." : "المحتوى مطابق للنسخة الحالية؛ لم تُنشأ نسخة جديدة." }, unapplied, dryRun };

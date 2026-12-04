@@ -82,6 +82,15 @@ describe("policies", () => {
     expect(await policiesAwaitingChairman(store, T)).toHaveLength(0);
   });
 
+  it("the same text can be tied to a meeting afterwards without a new version", async () => {
+    const { store, id } = await open();
+    await run(store, "it", "upsert_draft", { department: "it", title: "سياسة", content });
+    const out = await run(store, "it", "upsert_draft", { department: "it", title: "سياسة", content, meetingId: id });
+    expect(out.result).toMatchObject({ versionCreated: false, meetingLinked: true, version: 1 });
+    expect((await store.getPolicy(T, `pol-${T}-it`))!.meetingId).toBe(id);
+    expect(await store.listVersions(T, `pol-${T}-it`)).toHaveLength(1);
+  });
+
   it("editing an approved policy opens a new draft and keeps the approved version in force", async () => {
     const { store } = await open();
     await run(store, "it", "upsert_draft", { department: "it", title: "سياسة", content });
