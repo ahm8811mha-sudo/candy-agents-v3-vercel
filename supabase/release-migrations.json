@@ -16,12 +16,14 @@
     "20261026000100_owner_spend_chain_and_bridge.sql",
     "20261113000100_decision_desk_and_work_events.sql",
     "20261205000100_owner_execution_policy.sql",
-    "20261205000200_meetings_and_policies.sql"
+    "20261205000200_meetings_and_policies.sql",
+    "20261205000300_project_budget_approval_gate.sql"
   ],
   "suites": [
     "supabase/tests/document_access_regression.sql",
     "supabase/tests/execution_proofs_regression.sql",
     "supabase/tests/client_access_regression.sql",
-    "supabase/tests/owner_execution_policy_regression.sql"
+    "supabase/tests/owner_execution_policy_regression.sql",
+    "supabase/tests/project_budget_approval_regression.sql"
   ]
 }
