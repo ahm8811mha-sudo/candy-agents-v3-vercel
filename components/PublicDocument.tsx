@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import "./brand-shift.css";
 import "./public-document.css";
+import PublicSite from "./public-site/PublicSite";
 
 const CONTACT = "orvantacompany@gmail.com";
 
@@ -61,26 +62,13 @@ export function PublicLinks() {
   );
 }
 
+/**
+ * The anonymous "/" document: the full v2 company site (home, about,
+ * activities, store samples, contact) on hash views, with the original
+ * office statement kept word for word in its footer.
+ */
 export function PublicHome() {
-  return (
-    <PublicFrame>
-        <p className="public-doc__mark">Orvanta</p>
-        <h1>أورفانتا</h1>
-        <p>نظام تشغيل أعمال داخلي تديره أورفانتا. المكتب الخاص لصاحب الشركة، وليس خدمة عامة.</p>
-        <p>
-          للتواصل: <a href={`mailto:${CONTACT}`}>{CONTACT}</a>
-        </p>
-        <PublicLinks />
-
-        <section className="public-doc__en" lang="en" dir="ltr">
-          <h2>Orvanta</h2>
-          <p>Orvanta is an internal business operating system operated by Orvanta. The private office belongs to the company owner. It is not a public service.</p>
-          <p>
-            Contact: <a href={`mailto:${CONTACT}`}>{CONTACT}</a>
-          </p>
-        </section>
-    </PublicFrame>
-  );
+  return <PublicSite />;
 }
 
 export function PrivacyPolicy() {

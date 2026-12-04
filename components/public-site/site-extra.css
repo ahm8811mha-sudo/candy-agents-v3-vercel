@@ -1,0 +1,60 @@
+/* Additions for the React port of the v2 public site. Scoped under .osite. */
+.osite{min-height:100dvh}
+/* The office app styles bare h1/h2 with its own display face; the public site resets them. */
+.osite.osite :is(h1,h2,h3,h4){font-family:inherit;letter-spacing:0;word-spacing:normal;color:inherit}
+
+/* Loader without JS dependence: shift the mark, then clip away and stay out of the way. */
+.osite .os-loader{pointer-events:none;animation:os-loader-out var(--d-slow) var(--e-exit) 1.1s forwards}
+.osite[dir=rtl] .os-loader{animation-name:os-loader-out-rtl}
+.osite .os-loader .os-half-a{animation:os-loader-shift var(--d-cine) var(--e-shift) .12s forwards}
+/* Gone for good once played, so a language switch (dir change) cannot replay it. */
+.osite .os-loader.os-gone{display:none}
+@keyframes os-loader-shift{to{transform:translate(7px,-7px)}}
+@keyframes os-loader-out{to{clip-path:polygon(0 0,0 0,0 100%,0 100%);visibility:hidden}}
+@keyframes os-loader-out-rtl{to{clip-path:polygon(100% 0,100% 0,100% 100%,100% 100%);visibility:hidden}}
+
+/* Without JS, content is simply visible. */
+.osite .os-root:not(.os-js) .os-reveal{opacity:1;transform:none}
+.osite .os-root:not(.os-js) .os-mask-line>span{transform:none}
+
+/* Page change wipe. */
+.osite .os-wipe.os-run{animation:os-wipe 1.04s var(--e-shift)}
+@keyframes os-wipe{0%{transform:translate(120%,-120%)}50%{transform:translate(0,0)}100%{transform:translate(-120%,120%)}}
+
+.osite .os-mark-host{display:block;width:100%;height:100%}
+.osite .os-mark{display:block}
+.osite .os-cart{position:relative;display:inline-flex}
+.osite .os-burger svg{display:block}
+
+/* Office sign-in stays visible in the header at every width. */
+.osite .os-actions .os-office{white-space:nowrap}
+.osite .os-mnav .os-mnav-office{font-size:20px;color:var(--accent);margin-top:12px}
+.osite .os-mnav .os-lang{justify-self:start;color:var(--accent)}
+@media (max-width:760px){
+  .osite .os-actions .os-btn.os-office{display:inline-flex;padding:8px 14px;font-size:13px;min-height:0}
+  .osite .os-actions{gap:10px}
+}
+@media (max-width:350px){.osite .os-logo .os-word{display:none}}
+
+.osite .os-biz-title{margin-block:14px 18px}
+.osite .os-biz-pills{margin-block:24px 32px}
+.osite .os-shop{padding-bottom:120px}
+.osite .os-demo-label{color:var(--text-2);font-size:13px;letter-spacing:.08em}
+.osite .os-product .os-media{position:relative}
+.osite .os-sample{position:absolute;top:10px;inset-inline-start:10px;font-style:normal;font-size:12px;font-weight:600;padding:3px 10px;border-radius:var(--r-pill);background:var(--bg);color:var(--text-2);border:1px solid var(--line)}
+.osite .os-send{justify-self:start}
+.osite .os-info .os-mail{font-weight:600;color:var(--brand);overflow-wrap:anywhere}
+.osite footer .os-foot-tag{margin-top:28px}
+.osite footer .os-foot-alt{color:var(--mist-400);font-size:14px}
+
+/* Office statement (kept verbatim) at the foot of the page. */
+.osite .os-officenote{margin-top:64px;padding:28px;border:1px solid rgba(233,229,220,.16);border-radius:var(--r-lg);display:grid;grid-template-columns:1fr 1fr;gap:32px;color:var(--mist-400);font-size:14.5px}
+.osite.osite .os-officenote :is(h2,h3){color:var(--mist);font-size:17px;font-weight:600;margin-bottom:8px}
+.osite .os-officenote p{margin-bottom:6px}
+.osite .os-officenote a{color:var(--mist);text-decoration:underline;text-underline-offset:3px}
+.osite .os-officenote-en{font-family:var(--en)}
+.osite .os-officelinks{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:14px}
+@media (max-width:760px){.osite .os-officenote{grid-template-columns:1fr}}
+
+@media (prefers-reduced-motion:reduce){.osite .os-loader{display:none}}
+
