@@ -29,7 +29,7 @@ test("owner can open a draft, save an operational study, and reach its decision"
     if (route.request().method() === "GET") return route.fulfill({ json: { ok: true, ideas } });
     const body = route.request().postDataJSON();
     if (body.action === "submit") {
-      ideas.unshift({ id: "fixture-idea", title: body.title, hypothesis: body.hypothesis, budgetSAR: body.budgetSAR, horizonDays: body.horizonDays, status: "UNDER_STUDY", source: "OWNER", proposedBy: "owner", proposedByName: "المالك", tier: "T1", tierLabel: "التنفيذي", recommendations: [], revision: 0, createdAt: "2026-09-07T08:00:00Z", aggregate: { verdict: "CONDITIONAL", confidence: 0, summary: "غير مكتملة", assessment: assessIdea(body.budgetSAR) } });
+      ideas.unshift({ id: "fixture-idea", title: body.title, hypothesis: body.hypothesis, budgetSAR: body.budgetSAR, horizonDays: body.horizonDays, status: "UNDER_STUDY", source: "OWNER", proposedBy: "owner", proposedByName: "المالك", tier: "T2", tierLabel: "رئيس مجلس الإدارة", recommendations: [], revision: 0, createdAt: "2026-09-07T08:00:00Z", aggregate: { verdict: "CONDITIONAL", confidence: 0, summary: "غير مكتملة", assessment: assessIdea(body.budgetSAR) } });
       return route.fulfill({ json: { ok: true, idea: ideas[0] } });
     }
     if (body.action === "study") {

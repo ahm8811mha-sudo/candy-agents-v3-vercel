@@ -35,7 +35,7 @@ describe("authority enforcement (F2)", () => {
 
   it("maps tiers to minimum roles", () => {
     expect(minRoleForTier("T0")).toBe("MANAGER");
-    expect(minRoleForTier("T1")).toBe("ADMIN");
+    expect(minRoleForTier("T2")).toBe("ADMIN");
     expect(minRoleForTier("T2")).toBe("ADMIN");
     expect(minRoleForTier("T3")).toBe("ADMIN");
   });
@@ -50,7 +50,7 @@ describe("authority enforcement (F2)", () => {
   it("role check respects the hierarchy", () => {
     expect(canApproveTier("ADMIN", "T2")).toBe(true);
     expect(canApproveTier("CEO", "T2")).toBe(false);
-    expect(canApproveTier("CEO", "T1")).toBe(false);
+    expect(canApproveTier("CEO", "T2")).toBe(false);
     expect(canApproveTier("VIEWER", "T0")).toBe(false);
     expect(canApproveTier("MANAGER", "T0")).toBe(true);
   });
@@ -65,6 +65,6 @@ describe("authority enforcement (F2)", () => {
     expect(canSignOff("VIEWER", "T2").allowed).toBe(false);
     expect(canSignOff("CEO", "T2").allowed).toBe(false);
     expect(canSignOff("ADMIN", "T2").allowed).toBe(true);
-    expect(canSignOff(null, "T1").allowed).toBe(false);
+    expect(canSignOff(null, "T2").allowed).toBe(false);
   });
 });

@@ -28,7 +28,6 @@ export const RISK_POLICIES: Record<RiskLevel, GovernancePolicy> = {
       "التواصل مع العملاء",
       "حملة تسويقية محدودة",
       "طلب مورد",
-      "التزام بين 5,000 و25,000 ريال",
     ],
     approvers: ["CEO"],
     controls: [
@@ -48,7 +47,7 @@ export const RISK_POLICIES: Record<RiskLevel, GovernancePolicy> = {
       "تعديل سعر واسع",
       "التزام تعاقدي",
       "عملية بيانات حساسة",
-      "التزام بين 25,000 و250,000 ريال",
+      "أي التزام مالي فوق صفر (يمر بسلسلة الصرف حتى أحمد)",
     ],
     approvers: ["CEO", "CFO", "CRO"],
     controls: [
@@ -127,12 +126,12 @@ export function classifyRisk(input: RiskClassificationInput): RiskLevel {
     input.sensitiveData ||
     input.affectsManyCustomers ||
     input.irreversible ||
-    amount > 25_000
+    amount > 0
   ) {
     return "HIGH";
   }
 
-  if (input.customerFacing || amount > 5_000) return "MEDIUM";
+  if (input.customerFacing) return "MEDIUM";
   return "LOW";
 }
 
