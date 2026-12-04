@@ -83,10 +83,6 @@ export function content(lang: Lang) {
       values: ar
         ? [["01", "الوضوح", "قرار واضح، سعر واضح، ومعلومة كاملة للعميل والشريك."], ["02", "الانضباط", "كل منتج يمر بتقييم ونموذج قبل أن يصل إلى السوق."], ["03", "الشراكة", "نعمل مع موردين ومصنّعين وشركاء تشغيل بعلاقة طويلة المدى."]]
         : [["01", "Clarity", "A clear decision, a clear price, and complete information for the customer and the partner."], ["02", "Discipline", "Every product goes through evaluation and a prototype before it reaches the market."], ["03", "Partnership", "We work with suppliers, manufacturers and operating partners for the long term."]],
-      govTitle: ar ? "الإدارة" : "Governance",
-      gov: ar
-        ? [["المالك ورئيس مجلس الإدارة · الإشراف والاعتماد النهائي", "[معاينة: الاسم بانتظار الموافقة]"], ["الرئيس التنفيذي · الإدارة اليومية", "[معاينة: الاسم بانتظار الموافقة]"]]
-        : [["Owner and Chairman · oversight and final approval", "[Preview: name pending approval]"], ["Chief Executive · day-to-day management", "[Preview: name pending approval]"]],
     },
     activities: {
       l1: ar ? "أربعة أنشطة،" : "Four activities,",

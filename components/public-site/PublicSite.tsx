@@ -293,10 +293,6 @@ export default function PublicSite() {
               {head("PRINCIPLES", c.about.valuesTitle)}
               <div className="os-values">{c.about.values.map(([n, t, d], k) => <div key={n} className="os-value os-reveal" style={i(k)}><span className="os-n">{n}</span><h3 className="os-heading-m">{t}</h3><p>{d}</p></div>)}</div>
             </div></div>
-            <div className="os-sec"><div className="os-wrap">
-              {head("GOVERNANCE", c.about.govTitle)}
-              <div className="os-gov">{c.about.gov.map(([role, name], k) => <div key={role} className="os-reveal" style={i(k)}><small>{role}</small><h3 className="os-heading-m">{name}</h3></div>)}</div>
-            </div></div>
             {cta}
           </section>
 
