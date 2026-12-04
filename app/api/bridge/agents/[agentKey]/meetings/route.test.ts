@@ -47,6 +47,6 @@ describe("employee bridge: meetings and policies", () => {
     const closed = await (await post(meetingsPost, "sultan", { action: "close_meeting", meetingId: id, summary: "تم" })).json();
     expect(closed.result.closed).toBe(true);
     const pol = await (await policiesGet(new NextRequest("http://localhost/api/bridge/agents/sultan/policies", { headers: { "x-agent-bridge-key": master } }), call("sultan"))).json();
-    expect(pol.policies).toHaveLength(12);
+    expect(pol.policies).toHaveLength(13);
   });
 });

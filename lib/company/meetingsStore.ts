@@ -5,7 +5,8 @@
  */
 import { getSupabaseAdmin } from "../supabase";
 
-export type Attachment = { label: string; url: string };
+/** A link (https or a site page), or text stored with the meeting and shown on its own page. `url` is never a box path. */
+export type Attachment = { id?: string; label: string; url: string; content?: string; sourcePath?: string };
 export type MeetingStatus = "OPEN" | "CLOSED";
 export type Meeting = {
   id: string; tenantId: string; title: string; meetingDate: string; status: MeetingStatus; location: string | null;

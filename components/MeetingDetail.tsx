@@ -3,15 +3,15 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import styles from "./Minutes.module.css";
+import { isOpenableUrl } from "@/lib/company/attachments";
 import { PolicyText, dayText, num, policyStatus, timeText } from "./MinutesFormat";
 
 type Entry = { id: string; agentId: string; body: string; agendaItem: number | null; attachments: Array<{ label: string; url: string }>; createdAt: string };
 type Detail = {
-  meeting: { id: string; title: string; meetingDate: string; status: "OPEN" | "CLOSED"; location: string | null; agenda: string[]; attendees: string[]; summary: string | null; minutes: string | null; attachments: Array<{ label: string; url: string }>; createdBy: string; closedAt: string | null };
+  meeting: { id: string; title: string; meetingDate: string; status: "OPEN" | "CLOSED"; location: string | null; agenda: string[]; attendees: string[]; summary: string | null; minutes: string | null; attachments: Array<{ id?: string; label: string; url: string }>; createdBy: string; closedAt: string | null };
   contributions: Entry[]; decisions: Entry[]; names: Record<string, string>;
   policies: Array<{ id: string; departmentName: string; title: string; status: string; version: number; awaitingChairman: boolean }>;
 };
-const isLink = (url: string) => url.startsWith("https://") || url.startsWith("/") && !url.startsWith("/workspace/");
 
 /** One meeting's minutes. While the meeting is open the page refreshes itself, so Ahmad can watch it happen. */
 export default function MeetingDetail({ id }: { id: string }) {
@@ -46,7 +46,7 @@ export default function MeetingDetail({ id }: { id: string }) {
         {data.contributions.length ? data.contributions.map((e) => <div key={e.id} className={styles.entry}>
           <div className={styles.entryHead}><strong>{name(e.agentId)}</strong><span className={styles.muted}>{e.agendaItem ? `البند ${num.format(e.agendaItem)} · ` : ""}{timeText(e.createdAt)}</span></div>
           <p className={styles.body}>{e.body}</p>
-          {e.attachments.length ? <ul className={styles.chips}>{e.attachments.map((a) => <li key={a.url}>{isLink(a.url) ? <a className={styles.link} href={a.url}>{a.label}</a> : <>{a.label} — <span dir="ltr">{a.url}</span></>}</li>)}</ul> : null}
+          {e.attachments.length ? <ul className={styles.chips}>{e.attachments.map((a, i) => <li key={`${a.url}-${i}`}>{isOpenableUrl(a.url) ? <Link className={styles.link} href={a.url}>{a.label}</Link> : <>{a.label} — <span className={styles.muted}>ملف غير مرفوع بعد</span></>}</li>)}</ul> : null}
         </div>) : <p className={styles.empty}>{open ? "لم يتكلم أحد بعد." : "لا مداخلات."}</p>}
       </section>
       <section className={styles.panel} aria-labelledby="m-dec"><h2 id="m-dec">القرارات <span className={styles.count}>{num.format(data.decisions.length)}</span></h2>
@@ -56,7 +56,7 @@ export default function MeetingDetail({ id }: { id: string }) {
       {data.policies.length ? <section className={styles.panel} aria-labelledby="m-pol"><h2 id="m-pol">سياسات خرجت من هذا الاجتماع <span className={styles.count}>{num.format(data.policies.length)}</span></h2>
         <ul className={styles.list}>{data.policies.map((p) => { const s = policyStatus(p.status, p.awaitingChairman); return <li key={p.id}><Link href={`/policies/${encodeURIComponent(p.id)}`} className={`${styles.card} ${s.tone}`}><span className={styles.badge}>{s.label}</span><span className={styles.cardTitle}>{p.departmentName}: {p.title}</span><span className={styles.muted}>الإصدار {num.format(p.version)}</span></Link></li>; })}</ul></section> : null}
       {m.attachments.length ? <section className={styles.panel} aria-labelledby="m-files"><h2 id="m-files">المرفقات</h2>
-        <ul className={styles.list}>{m.attachments.map((a) => <li key={a.url} className={styles.entry}>{isLink(a.url) ? <a className={styles.link} href={a.url}>{a.label}</a> : <><strong>{a.label}</strong><span className={styles.muted}>ملف على الجهاز المشترك: <span dir="ltr">{a.url}</span></span></>}</li>)}</ul></section> : null}
+        <ul className={styles.list}>{m.attachments.map((a, i) => <li key={`${a.id || a.url}-${i}`} className={styles.entry}>{isOpenableUrl(a.url) ? <Link className={styles.link} href={a.url}>{a.label}</Link> : <><strong>{a.label}</strong><span className={styles.muted}>ملف غير مرفوع بعد</span></>}</li>)}</ul></section> : null}
     </> : null}
   </article>;
 }

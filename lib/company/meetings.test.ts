@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createMemoryStore } from "./meetingsStore";
-import { meetingDetail, meetingList, runMeetingAction, RuleError } from "./meetings";
+import { meetingAttachment, meetingDetail, meetingList, runMeetingAction, RuleError } from "./meetings";
 import { decidePolicyAsChairman, policiesAwaitingChairman, policyList, runPolicyAction, unappliedFields } from "./policies";
-import { EMPLOYEE_POLICY_DEPARTMENT, POLICY_DEPARTMENTS } from "./policyDepartments";
+import { COMPANY_WIDE_POLICIES, EMPLOYEE_POLICY_DEPARTMENT, POLICY_DEPARTMENTS } from "./policyDepartments";
 import { employeeIds, employeeName } from "./meetings";
 import { isChairmanSession } from "./meetingsBridge";
 
@@ -52,11 +52,47 @@ describe("meetings", () => {
     expect(await store.listMeetings(T)).toHaveLength(0);
   });
 
-  it("accepts a shared-box file path as an attachment and refuses a bare word", async () => {
+  it("never stores a box path as an attachment: it is refused by name, or stored as text on its own page", async () => {
     const { store, id } = await open();
-    const ok = await runMeetingAction({ store, tenant: T }, "it", "add_attachment", { meetingId: id, label: "سياسة التقنية", url: "/workspace/orvanta/policies/drafts/it.md" });
-    expect(ok.result.created).toBe(true);
-    await expect(runMeetingAction({ store, tenant: T }, "it", "add_attachment", { meetingId: id, label: "x", url: "javascript:alert(1)" })).rejects.toBeInstanceOf(RuleError);
+    const run = (actor: string, action: any, input: any) => runMeetingAction({ store, tenant: T }, actor, action, input);
+    const refused = await run("it", "add_attachment", { meetingId: id, label: "سياسة التقنية", url: "/workspace/orvanta/policies/drafts/it.md" }).catch((e) => e);
+    expect(refused).toBeInstanceOf(RuleError);
+    expect(refused.unapplied[0].field).toBe("url");
+    await expect(run("it", "add_attachment", { meetingId: id, label: "x", url: "javascript:alert(1)" })).rejects.toBeInstanceOf(RuleError);
+    const link = await run("it", "add_attachment", { meetingId: id, label: "السياسة", url: "/policies/pol-t-it" });
+    expect(link.result.created).toBe(true);
+    const text = await run("it", "add_attachment", { meetingId: id, label: "مسودة", content: "## عنوان\nنص", url: "/workspace/x.md" });
+    expect(text.result.url).toMatch(new RegExp(`^/meetings/${id}/attachments/att-`));
+    expect((await run("it", "add_attachment", { meetingId: id, label: "مسودة", content: "## عنوان\nنص" })).result.created).toBe(false);
+    const att = await meetingAttachment(store, T, id, text.result.attachmentId as string);
+    expect(att.content).toBe("## عنوان\nنص");
+    const detail = await meetingDetail(store, T, id);
+    expect(JSON.stringify(detail.meeting.attachments)).not.toContain("نص");
+    expect(detail.meeting.attachments.every((a) => !/^\/workspace/.test(a.url))).toBe(true);
+    const created = await run("sultan", "create_meeting", { title: "اجتماع مرفقات", date: "2026-12-06", attachments: [{ label: "ملف", url: "/workspace/a.md" }, { label: "صفحة", url: "https://example.com/a" }] });
+    expect(created.unapplied.map((u) => u.field)).toEqual(["attachments[0].url"]);
+    const c = await run("it", "add_contribution", { meetingId: id, body: "مداخلة بمرفق", attachments: [{ label: "ملف", url: "/workspace/a.md" }] });
+    expect(c.unapplied[0].field).toBe("attachments[0].url");
+  });
+
+  it("Sultan or It can repair, replace and remove attachments; others cannot", async () => {
+    const store = createMemoryStore();
+    const run = (actor: string, action: any, input: any) => runMeetingAction({ store, tenant: T }, actor, action, input);
+    const id = (await run("sultan", "create_meeting", { title: "اجتماع قديم", date: "2026-12-05" })).result.meetingId as string;
+    // a legacy, path-only attachment as it exists in production
+    const m = (await store.getMeeting(T, id))!;
+    await store.saveMeeting({ ...m, attachments: [{ label: "قديم", url: "/workspace/orvanta/policies/drafts/opportunities.md" }, { label: "مكرر", url: "/policies/pol-t-it" }, { label: "مكرر", url: "/workspace/it.md" }] });
+    await expect(run("hares", "replace_attachment", { meetingId: id, matchUrl: "/workspace/orvanta/policies/drafts/opportunities.md", label: "x" })).rejects.toMatchObject({ status: 403 });
+    await expect(run("it", "replace_attachment", { meetingId: id, matchUrl: "/workspace/orvanta/policies/drafts/opportunities.md", url: "/workspace/other.md" })).rejects.toBeInstanceOf(RuleError);
+    const r = await run("it", "replace_attachment", { meetingId: id, matchUrl: "/workspace/orvanta/policies/drafts/opportunities.md", label: "سياسة الفرص (راصد)", url: "/policies/pol-t-opportunities" });
+    expect(r.result).toMatchObject({ replaced: true, url: "/policies/pol-t-opportunities", label: "سياسة الفرص (راصد)" });
+    const t = await run("sultan", "replace_attachment", { meetingId: id, matchUrl: "/workspace/it.md", content: "نص كامل" });
+    expect(t.result.url).toMatch(/\/attachments\/att-/);
+    expect((await store.getMeeting(T, id))!.attachments[2].sourcePath).toBe("/workspace/it.md");
+    expect((await run("it", "remove_attachment", { meetingId: id, matchUrl: "/policies/pol-t-it" })).result.removed).toBe(true);
+    const left = (await meetingDetail(store, T, id)).meeting.attachments;
+    expect(left.map((a) => a.label)).toEqual(["سياسة الفرص (راصد)", "مكرر"]);
+    expect(left.every((a) => a.url.startsWith("/"))).toBe(true);
   });
 });
 
@@ -147,7 +183,7 @@ describe("chairman session", () => {
 describe("policy departments", () => {
   it("every employee, Rayyan (diwan) and It included, maps to a policy department, and every department has an employee", () => {
     for (const id of employeeIds()) expect(POLICY_DEPARTMENTS[EMPLOYEE_POLICY_DEPARTMENT[id]], id).toBeTruthy();
-    expect(Object.keys(POLICY_DEPARTMENTS).every((d) => Object.values(EMPLOYEE_POLICY_DEPARTMENT).includes(d))).toBe(true);
+    expect(Object.keys(POLICY_DEPARTMENTS).filter((d) => !COMPANY_WIDE_POLICIES.includes(d)).every((d) => Object.values(EMPLOYEE_POLICY_DEPARTMENT).includes(d))).toBe(true);
     expect(employeeName("diwan")).toBe("ريّان");
     expect(POLICY_DEPARTMENTS.opportunities).toBe("الفرص والاستخبارات");
     expect(POLICY_DEPARTMENTS.diwan).toBe("الديوان التنفيذي");

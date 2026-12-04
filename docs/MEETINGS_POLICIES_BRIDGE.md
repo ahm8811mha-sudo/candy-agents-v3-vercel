@@ -16,10 +16,12 @@ Every answer is `{ ok, action, dryRun, result, unapplied: [{ field, reason }] }`
 | `update_meeting` | sultan | `meetingId`, any of `agenda[]`, `attendees[]`, `location`, `summary`, `minutes` |
 | `add_contribution` | any employee | `meetingId`, `body`, `agendaItem?` (1-based), `attachments?[{label,url}]`, `agentId?` (sultan only: file it under another employee; the entry notes who recorded it) |
 | `add_decision` | sultan | `meetingId`, `body`, `policyDepartment?` |
-| `add_attachment` | any employee | `meetingId`, `label`, `url` |
+| `add_attachment` | any employee | `meetingId`, `label`, and **either** `url` (https or a site page such as `/policies/{id}`) **or** `content` (text/markdown, up to 60000 chars) that is stored and shown at `/meetings/{id}/attachments/{attId}`. A box path (`/workspace/...`) is refused with 400 and `unapplied: [{field:"url"}]`; with `content` the path is kept only as a note, never a link. |
+| `replace_attachment` | sultan or it | `meetingId`, `attachmentId` or `matchUrl`, and any of `label`, `url`, `content` |
+| `remove_attachment` | sultan or it | `meetingId`, `attachmentId` or `matchUrl` |
 | `close_meeting` | sultan | `meetingId`, `summary?`, `minutes?`. Also mirrors the meeting into `executive_meeting_minutes` (`{title, attendees[], decisions}`). |
 
-`url` is `https://...`, a site path starting `/`, or a shared-box file path such as `/workspace/orvanta/policies/drafts/it.md` (shown as a path, not a link).
+Attachments in `create_meeting` and `add_contribution` are links only; a box path in them comes back in `unapplied` and is not stored. Old path-only attachments show as «ملف غير مرفوع بعد» with no link until replaced.
 An employee not in `attendees` who contributes is added to the attendees (`attendeeAdded: true`). A closed meeting takes no contributions or decisions.
 
 ```bash
@@ -32,7 +34,7 @@ curl --http1.1 -s -H "$H1" -H "$H2" -H 'content-type: application/json' "$BASE/a
 ## Policies: `/api/bridge/agents/{id}/policies`
 
 `GET` → one row per department `{ department, departmentName, exists, status, version, awaitingChairman, ... }`. `GET ?department=it` → `{ policy, versions[] }`.
-Departments: `executive, finance, accounting, marketing, operations, sales, procurement, government-relations, governance, opportunities (راصد), diwan (ريّان), it`.
+Departments: `executive, finance, accounting, marketing, operations, sales, procurement, government-relations, governance, opportunities (راصد), diwan (ريّان), it, general (السياسة العامة للشركة، بلا موظف)`.
 
 | action | who | fields |
 |---|---|---|
