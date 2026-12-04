@@ -44,6 +44,7 @@ const DESTINATIONS: Entry[] = [
   { id: "nav-office", title: "المكتب الحي", hint: "الموظفون على مكاتبهم الآن", href: "/office", group: "الوجهات", icon: Building2 },
   { id: "nav-commands", title: "الأوامر", hint: "محطات كل أمر ومسؤوله", href: "/commands", group: "الوجهات", icon: Send },
   { id: "nav-meetings", title: "الاجتماعات", hint: "اجتماع القرار والمحاضر", href: "/meetings", group: "الوجهات", icon: Users },
+  { id: "nav-policies", title: "سياسات الشركة", hint: "سياسة لكل إدارة وحالتها واعتمادها", href: "/policies", group: "الوجهات", icon: Users },
   { id: "nav-archive", title: "الأرشيف", hint: "المغلق والمؤرشف", href: "/archive", group: "الوجهات", icon: ShieldCheck },
   { id: "nav-inbox", title: "ملفات القرار التفصيلية", hint: "اعتماد ورفض القرارات", href: "/inbox", group: "الوجهات", icon: Inbox },
   { id: "nav-ideas", title: "الأفكار", hint: "تقديم فكرة · دراسات الجدوى", href: "/ideas", group: "الوجهات", icon: Lightbulb },

@@ -15,7 +15,8 @@
     "20261022000500_inventory_movements_tenant.sql",
     "20261026000100_owner_spend_chain_and_bridge.sql",
     "20261113000100_decision_desk_and_work_events.sql",
-    "20261205000100_owner_execution_policy.sql"
+    "20261205000100_owner_execution_policy.sql",
+    "20261205000200_meetings_and_policies.sql"
   ],
   "suites": [
     "supabase/tests/document_access_regression.sql",

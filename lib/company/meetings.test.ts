@@ -1,0 +1,134 @@
+import { describe, expect, it } from "vitest";
+import { createMemoryStore } from "./meetingsStore";
+import { meetingDetail, meetingList, runMeetingAction, RuleError } from "./meetings";
+import { decidePolicyAsChairman, policiesAwaitingChairman, policyList, runPolicyAction, unappliedFields } from "./policies";
+import { isChairmanSession } from "./meetingsBridge";
+
+const T = "t1";
+const content = "## الغرض\nنص السياسة الكامل بما يكفي ليقبله النظام كمسودة حقيقية.";
+
+async function open(store = createMemoryStore()) {
+  const out = await runMeetingAction({ store, tenant: T }, "sultan", "create_meeting", { title: "اجتماع السياسات", date: "2026-12-05", agenda: ["الأمن", "الصرف"], attendees: ["it", "hares", "ghost"], decisions: "تقرر كتابة سياسة لكل إدارة." });
+  return { store, id: out.result.meetingId as string, out };
+}
+
+describe("meetings", () => {
+  it("creates once, reports attendees it could not add, and records the legacy decisions text as a decision", async () => {
+    const { store, id, out } = await open();
+    expect(out.result.created).toBe(true);
+    expect(out.unapplied).toEqual([{ field: "attendees[ghost]", reason: expect.any(String) }]);
+    const again = await runMeetingAction({ store, tenant: T }, "sultan", "create_meeting", { title: "اجتماع السياسات", date: "2026-12-05" });
+    expect(again.result).toMatchObject({ created: false, meetingId: id });
+    const d = await meetingDetail(store, T, id);
+    expect(d.meeting.attendees).toEqual(["it", "hares"]);
+    expect(d.decisions).toHaveLength(1);
+  });
+
+  it("only Sultan opens, decides and closes; anyone files their own contribution", async () => {
+    const { store, id } = await open();
+    const run = (actor: string, action: any, input: any) => runMeetingAction({ store, tenant: T }, actor, action, input);
+    await expect(run("it", "create_meeting", { title: "اجتماع آخر" })).rejects.toMatchObject({ status: 403 });
+    await expect(run("it", "add_decision", { meetingId: id, body: "قرار من غير رئيس" })).rejects.toBeInstanceOf(RuleError);
+    await expect(run("it", "close_meeting", { meetingId: id })).rejects.toMatchObject({ status: 403 });
+    const c = await run("khalid", "add_contribution", { meetingId: id, body: "مداخلة خالد عن الموردين", agendaItem: 2 });
+    expect(c.result).toMatchObject({ created: true, agentId: "khalid", attendeeAdded: true });
+    expect((await run("khalid", "add_contribution", { meetingId: id, body: "مداخلة خالد عن الموردين" })).result.created).toBe(false);
+    await expect(run("khalid", "add_contribution", { meetingId: id, body: "باسم غيري", agentId: "hares" })).rejects.toMatchObject({ status: 403 });
+    const onBehalf = await run("sultan", "add_contribution", { meetingId: id, body: "رأي حارس نقلاً عنه", agentId: "hares", agendaItem: 9 });
+    expect(onBehalf.unapplied[0].field).toBe("agendaItem");
+    const closed = await run("sultan", "close_meeting", { meetingId: id, summary: "ملخص", minutes: "## المحضر\nنص" });
+    expect(closed.result.closed).toBe(true);
+    await expect(run("it", "add_contribution", { meetingId: id, body: "بعد الإغلاق" })).rejects.toMatchObject({ status: 409 });
+    const list = await meetingList(store, T);
+    expect(list[0]).toMatchObject({ status: "CLOSED", contributions: 2, decisions: 1, hasMinutes: true });
+  });
+
+  it("dryRun validates and writes nothing", async () => {
+    const store = createMemoryStore();
+    const out = await runMeetingAction({ store, tenant: T, dryRun: true }, "sultan", "create_meeting", { title: "تجربة", date: "2026-12-05" });
+    expect(out.dryRun).toBe(true);
+    expect(await store.listMeetings(T)).toHaveLength(0);
+  });
+
+  it("accepts a shared-box file path as an attachment and refuses a bare word", async () => {
+    const { store, id } = await open();
+    const ok = await runMeetingAction({ store, tenant: T }, "it", "add_attachment", { meetingId: id, label: "سياسة التقنية", url: "/workspace/orvanta/policies/drafts/it.md" });
+    expect(ok.result.created).toBe(true);
+    await expect(runMeetingAction({ store, tenant: T }, "it", "add_attachment", { meetingId: id, label: "x", url: "javascript:alert(1)" })).rejects.toBeInstanceOf(RuleError);
+  });
+});
+
+describe("policies", () => {
+  const run = (store: any, actor: string, action: any, input: any, dryRun = false) => runPolicyAction({ store, tenant: T, dryRun }, actor, action, input);
+
+  it("draft -> reviewed by someone else -> submitted by Sultan -> approved only through the chairman function", async () => {
+    const { store, id } = await open();
+    const draft = await run(store, "it", "upsert_draft", { department: "it", title: "سياسة التقنية والأمن", content, meetingId: id });
+    expect(draft.result).toMatchObject({ created: true, version: 1, status: "DRAFT" });
+    expect((await run(store, "it", "upsert_draft", { department: "it", title: "سياسة التقنية والأمن", content })).result.versionCreated).toBe(false);
+    await expect(run(store, "it", "mark_reviewed", { department: "it", version: 1 })).rejects.toMatchObject({ status: 403 });
+    await expect(run(store, "hares", "mark_reviewed", { department: "it", version: 7 })).rejects.toMatchObject({ status: 409 });
+    await expect(run(store, "hares", "submit_for_approval", { department: "it", version: 1 })).rejects.toMatchObject({ status: 403 });
+    await run(store, "hares", "mark_reviewed", { department: "it", version: 1 });
+    await expect(run(store, "hares", "submit_for_approval", { department: "it", version: 1 })).rejects.toMatchObject({ status: 403 });
+    expect(await policiesAwaitingChairman(store, T)).toHaveLength(0);
+    const sub = await run(store, "sultan", "submit_for_approval", { department: "it", version: 1 });
+    expect(sub.result.submitted).toBe(true);
+    const waiting = await policiesAwaitingChairman(store, T);
+    expect(waiting).toHaveLength(1);
+    await expect(decidePolicyAsChairman({ store, tenant: T }, waiting[0].id, "أحمد", { action: "return", version: 1 })).rejects.toBeInstanceOf(RuleError);
+    const done = await decidePolicyAsChairman({ store, tenant: T }, waiting[0].id, "أحمد", { action: "approve", version: 1 });
+    expect(done).toMatchObject({ status: "APPROVED", approvedVersion: 1, approvedBy: "أحمد" });
+    expect(await policiesAwaitingChairman(store, T)).toHaveLength(0);
+  });
+
+  it("editing an approved policy opens a new draft and keeps the approved version in force", async () => {
+    const { store } = await open();
+    await run(store, "it", "upsert_draft", { department: "it", title: "سياسة", content });
+    await run(store, "hares", "mark_reviewed", { department: "it", version: 1 });
+    await run(store, "sultan", "submit_for_approval", { department: "it", version: 1 });
+    await decidePolicyAsChairman({ store, tenant: T }, `pol-${T}-it`, "أحمد", { action: "approve", version: 1 });
+    const next = await run(store, "it", "upsert_draft", { department: "it", title: "سياسة", content: `${content}\nإضافة جديدة.` });
+    expect(next.result).toMatchObject({ version: 2, status: "DRAFT", approvedVersionInForce: 1 });
+    expect((await store.listVersions(T, `pol-${T}-it`)).map((v: any) => v.version)).toEqual([2, 1]);
+  });
+
+  it("the chairman can send it back; the note is required and the draft must change", async () => {
+    const { store } = await open();
+    await run(store, "it", "upsert_draft", { department: "it", title: "سياسة", content });
+    await run(store, "hares", "mark_reviewed", { department: "it", version: 1 });
+    await run(store, "sultan", "submit_for_approval", { department: "it", version: 1 });
+    const back = await decidePolicyAsChairman({ store, tenant: T }, `pol-${T}-it`, "أحمد", { action: "return", version: 1, note: "وضّح التصعيد" });
+    expect(back).toMatchObject({ status: "DRAFT", chairmanNote: "وضّح التصعيد", submittedAt: null });
+    expect((await run(store, "it", "upsert_draft", { department: "it", title: "سياسة", content })).result.versionCreated).toBe(false);
+  });
+
+  it("refuses unknown departments and reports approval fields as unapplied by name", async () => {
+    const store = createMemoryStore();
+    await expect(run(store, "it", "upsert_draft", { department: "moon", title: "سياسة", content })).rejects.toBeInstanceOf(RuleError);
+    const un = unappliedFields({ department: "it", status: "APPROVED", approvedBy: "x", colour: "red" }, ["department", "title"]);
+    expect(un.map((u) => u.field)).toEqual(["status", "approvedBy", "colour"]);
+    expect(un[0].reason).toContain("رئيس مجلس الإدارة");
+    expect(un[2].reason).toContain("غير معروف");
+  });
+
+  it("dryRun writes nothing, and the list has one row per department", async () => {
+    const store = createMemoryStore();
+    const out = await run(store, "it", "upsert_draft", { department: "it", title: "سياسة", content }, true);
+    expect(out.dryRun).toBe(true);
+    expect(await store.listPolicies(T)).toHaveLength(0);
+    const rows = await policyList(store, T);
+    expect(rows.length).toBe(10);
+    expect(rows.every((r: any) => r.exists === false)).toBe(true);
+  });
+});
+
+describe("chairman session", () => {
+  it("is the owner's own session only", () => {
+    expect(isChairmanSession({ role: "OWNER", authMethod: "OWNER_DEVICE" })).toBe(true);
+    expect(isChairmanSession({ role: "ADMIN", authMethod: "SYSTEM_KEY" })).toBe(false);
+    expect(isChairmanSession({ role: "OWNER", authMethod: "SYSTEM_KEY" })).toBe(false);
+    expect(isChairmanSession({ role: "ADMIN", authMethod: "CRON" })).toBe(false);
+    expect(isChairmanSession({ role: "CEO", authMethod: "SUPABASE" })).toBe(false);
+  });
+});

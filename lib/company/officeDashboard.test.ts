@@ -49,6 +49,13 @@ describe("office dashboard", () => {
     expect(d.projects[0].steps.find((s) => s.id === "w")!.statusLabel).toBe("بانتظار تنفيذ فهد");
   });
 
+  it("a reviewed policy submitted by Sultan waits in needs-action with a link, and counts as awaiting the chairman", () => {
+    const policies = [{ id: "pol-t-it", departmentName: "التقنية والأمن", title: "سياسة", version: 2, submittedAt: "2026-12-05T02:00:00Z", reviewedByName: "حارس" }];
+    const d = buildOfficeDashboard({ report, spendQueue: [], commands: [], policies, now });
+    expect(d.needsAction.find((a) => a.kind === "policy")).toMatchObject({ id: "pol-t-it", href: "/policies/pol-t-it" });
+    expect(d.values.awaitingChairman).toBe(1);
+  });
+
   it("shows held steps with their note, apart from overdue ones", () => {
     const d = buildOfficeDashboard({ report, spendQueue: [], commands: [], now });
     const held = d.stuck.find((s) => s.id === "h")!;

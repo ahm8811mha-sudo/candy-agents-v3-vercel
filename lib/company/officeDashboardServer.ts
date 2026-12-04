@@ -5,6 +5,9 @@ import { hydrateCompany } from "./hydrate";
 import { hydrateChairmanCommands, listChairmanCommands } from "./chairmanCommands";
 import { projectStepsReport } from "./projectSteps";
 import { buildSpendQueue } from "./spendQueue";
+import { getMeetingsStore } from "./meetingsStore";
+import { policiesAwaitingChairman } from "./policies";
+import { employeeName } from "./meetings";
 import { buildOfficeDashboard, type KpiSnapshot, type KpiValues, type OfficeDashboard } from "./officeDashboard";
 
 const SNAPSHOT_TYPE = "kpi_snapshot";
@@ -41,7 +44,9 @@ export async function recordKpiSnapshot(tenantId: string, values: KpiValues, now
 export async function loadOfficeDashboard(tenantId: string, now = new Date(), options: { record?: boolean } = {}): Promise<OfficeDashboard> {
   await Promise.all([hydrateCompany(), hydrateChairmanCommands()]);
   const [report, snapshots] = await Promise.all([projectStepsReport(tenantId), readKpiSnapshots(tenantId, now).catch(() => [])]);
-  const dashboard = buildOfficeDashboard({ report, spendQueue: buildSpendQueue(listApprovals(), now), commands: listChairmanCommands(), snapshots, now });
+  // Best effort: policies waiting on the chairman. A missing table must never break the dashboard.
+  const policies = await policiesAwaitingChairman(getMeetingsStore(), tenantId).then((rows) => rows.map((p) => ({ id: p.id, departmentName: p.departmentName, title: p.title, version: p.version, submittedAt: p.submittedAt, reviewedByName: p.reviewedBy ? employeeName(p.reviewedBy) : "" }))).catch(() => []);
+  const dashboard = buildOfficeDashboard({ report, spendQueue: buildSpendQueue(listApprovals(), now), commands: listChairmanCommands(), policies, snapshots, now });
   const today = now.toISOString().slice(0, 10);
   if (options.record && !snapshots.some((s) => s.date === today)) await recordKpiSnapshot(tenantId, dashboard.values, now).catch(() => false);
   return dashboard;

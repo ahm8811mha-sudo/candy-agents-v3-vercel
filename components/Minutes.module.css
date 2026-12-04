@@ -1,0 +1,53 @@
+.board {
+  --stone: #F2EFE8; --ink: #22282B; --lagoon: #2E6B66; --saffron: #C98A3A; --red: #B5524A; --line: rgba(34, 40, 43, 0.12); --muted: rgba(34, 40, 43, 0.66);
+  font-family: "Noto Sans Arabic", system-ui, sans-serif;
+  background: var(--stone); color: var(--ink);
+  padding: 16px; margin: 0 auto 20px; max-width: 1000px; border-radius: 16px;
+  display: grid; gap: 14px; line-height: 1.7;
+}
+.head { display: grid; gap: 4px; }
+.title { margin: 0; font-size: 22px; font-weight: 700; }
+.sub { margin: 0; font-size: 13px; color: var(--muted); }
+.crumb { font-size: 13px; color: var(--lagoon); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.panel { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 12px; display: grid; gap: 10px; }
+.panel h2 { margin: 0; font-size: 16px; font-weight: 700; display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.count { min-width: 28px; text-align: center; padding: 1px 8px; border-radius: 999px; background: var(--stone); font-size: 13px; font-weight: 700; }
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.card { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; background: var(--stone); border-inline-start: 4px solid var(--tone, var(--line)); color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+a.card:focus-visible, .cta:focus-visible, .link:focus-visible, .btn:focus-visible { outline: 2px solid var(--lagoon); outline-offset: 2px; }
+.cardTitle { font-weight: 700; font-size: 15px; }
+.muted { color: var(--muted); font-size: 12.5px; }
+.empty { margin: 0; color: var(--muted); font-size: 13px; }
+.alert { margin: 0; padding: 10px 12px; border-radius: 10px; background: #fff; border-inline-start: 4px solid var(--red); }
+.badge { justify-self: start; display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 999px; color: #fff; background: var(--tone, var(--muted)); white-space: nowrap; }
+.tone_ok { --tone: var(--lagoon); }
+.tone_wait { --tone: var(--saffron); }
+.tone_late { --tone: var(--red); }
+.tone_none { --tone: rgba(34, 40, 43, 0.35); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.chips li { background: var(--stone); border-radius: 999px; padding: 2px 10px; font-size: 13px; }
+.agenda { margin: 0; padding-inline-start: 22px; display: grid; gap: 4px; }
+.entry { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; background: var(--stone); border-inline-start: 4px solid var(--lagoon); overflow-wrap: anywhere; }
+.entry.decision { border-inline-start-color: var(--saffron); }
+.entryHead { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; font-size: 13px; }
+.entryHead strong { font-size: 14px; }
+.body { margin: 0; white-space: pre-wrap; font-size: 14px; }
+.doc { display: grid; gap: 6px; font-size: 14px; overflow-wrap: anywhere; }
+.doc h3 { margin: 10px 0 0; font-size: 15px; color: var(--lagoon); }
+.doc p { margin: 0; }
+.doc ul, .doc ol { margin: 0; padding-inline-start: 22px; display: grid; gap: 3px; }
+.cta { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 6px 14px; border-radius: 10px; background: var(--lagoon); color: #fff; text-decoration: none; font-size: 14px; font-weight: 600; border: 0; cursor: pointer; font-family: inherit; }
+.btn { min-height: 44px; padding: 6px 14px; border-radius: 10px; border: 1px solid var(--ink); background: #fff; color: var(--ink); font-size: 14px; font-weight: 600; cursor: pointer; font-family: inherit; }
+.cta:disabled, .btn:disabled { opacity: 0.55; cursor: default; }
+.link { color: var(--lagoon); font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.approve { border: 2px solid var(--saffron); background: #fff; border-radius: 14px; padding: 12px; display: grid; gap: 10px; }
+.approve textarea { width: 100%; min-height: 70px; border-radius: 10px; border: 1px solid var(--line); padding: 8px; font-family: inherit; font-size: 14px; box-sizing: border-box; }
+.versions summary { cursor: pointer; padding: 6px 0; }
+.versions summary:focus-visible { outline: 2px solid var(--lagoon); outline-offset: 2px; }
+.live { font-size: 12px; color: var(--lagoon); }
+.grid { display: grid; gap: 10px; }
+@media (min-width: 760px) {
+  .board { padding: 22px; }
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
