@@ -21,7 +21,7 @@
 
 import { getSupabaseAdmin } from "../supabase";
 import { getTenantId } from "../tenant";
-import { isOwnerConfirmed, isRealWorldTask, REAL_WORLD_AGENT_PROGRESS_CAP } from "./executionHonesty";
+import { isOwnerConfirmed, isRealWorldTask, REAL_WORLD_AGENT_PROGRESS_CAP, summarizeExecutionHonesty, taskExecutionState, type TaskExecutionState } from "./executionHonesty";
 import { getAgent } from "./agents";
 
 const agentName = (id: string) => getAgent(id)?.name || id;
@@ -38,6 +38,7 @@ export type StepRow = {
   due_date?: string | null;
   progress_percent?: number | null;
   created_at?: string | null;
+  updated_at?: string | null;
   metadata?: Record<string, unknown> | null;
 };
 
@@ -206,7 +207,7 @@ async function loadSteps(tenantId: string, projectIds?: string[]) {
     const ids = projects.slice(batch, batch + 100).map((project) => String(project.id));
     for (let offset = 0; ; offset += 250) {
       const { data, error } = await client.from("tasks")
-        .select("id,project_id,title,description,content,status,priority,owner_role,due_date,progress_percent,created_at,metadata")
+        .select("id,project_id,title,description,content,status,priority,owner_role,due_date,progress_percent,created_at,updated_at,metadata")
         .eq("tenant_id", tenantId).in("project_id", ids).order("created_at").order("id").range(offset, offset + 249);
       if (error) throw error;
       tasks.push(...((data || []) as StepRow[]));
@@ -231,6 +232,15 @@ export type ProjectStepView = {
   output: string | null;
   outputBy: string | null;
   outputAt: string | null;
+  /** Honest execution state (PLAN_READY = waiting on the Chairman's proof). */
+  state: TaskExecutionState;
+  heldBy: string | null;
+  heldAt: string | null;
+  holdNote: string | null;
+  approvalId: string | null;
+  escalatedOn: string | null;
+  escalations: number;
+  updatedAt: string | null;
 };
 
 function stepView(task: StepRow, today: string): ProjectStepView {
@@ -250,6 +260,14 @@ function stepView(task: StepRow, today: string): ProjectStepView {
     output: typeof metadata.output === "string" ? metadata.output : null,
     outputBy: typeof metadata.outputBy === "string" ? metadata.outputBy : null,
     outputAt: typeof metadata.outputAt === "string" ? metadata.outputAt : null,
+    state: taskExecutionState(task),
+    heldBy: typeof metadata.heldBy === "string" ? metadata.heldBy : null,
+    heldAt: typeof metadata.heldAt === "string" ? metadata.heldAt : null,
+    holdNote: typeof metadata.holdNote === "string" ? metadata.holdNote : null,
+    approvalId: typeof metadata.approvalId === "string" ? metadata.approvalId : null,
+    escalatedOn: typeof metadata.escalatedOn === "string" ? metadata.escalatedOn : null,
+    escalations: Number(metadata.escalations || 0),
+    updatedAt: task.updated_at || null,
   };
 }
 
@@ -263,7 +281,8 @@ export async function projectStepsReport(tenantId = getTenantId(), options: { in
     byProject.set(key, [...(byProject.get(key) || []), task]);
   }
   const rows = projects.map((project) => {
-    const steps = (byProject.get(String(project.id)) || []).map((task) => stepView(task, today));
+    const projectTasks = byProject.get(String(project.id)) || [];
+    const steps = projectTasks.map((task) => stepView(task, today));
     const live = steps.filter((step) => !step.duplicateOf);
     const open = live.filter((step) => OPEN.has(step.status.toUpperCase()));
     return {
@@ -275,6 +294,8 @@ export async function projectStepsReport(tenantId = getTenantId(), options: { in
       budget: projectBudgetState(project),
       budgetSAR: Number(project.budget || 0) || null,
       approvedBudgetSAR: Number(project.approved_budget || 0) || 0,
+      /** The same honest progress number the projects board shows. */
+      progress: summarizeExecutionHonesty(projectTasks.filter((task) => !isDuplicateStep(task))).honestProgress,
       counts: {
         total: live.length,
         open: open.length,

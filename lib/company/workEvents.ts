@@ -66,7 +66,7 @@ export async function readWorkEvents(options: { sinceIso?: string; limit?: numbe
   const limit = Math.min(options.limit || 1_000, 2_000);
   const client = getSupabaseAdmin();
   if (client) {
-    let query = client.from("orvanta_work_events").select("*").eq("tenant_id", getTenantId()).order("at", { ascending: false }).limit(limit);
+    let query = client.from("orvanta_work_events").select("*").eq("tenant_id", getTenantId()).neq("entity_type", "kpi_snapshot").order("at", { ascending: false }).limit(limit);
     if (options.sinceIso) query = query.gte("at", options.sinceIso);
     const { data, error } = await query;
     if (!error && data) {

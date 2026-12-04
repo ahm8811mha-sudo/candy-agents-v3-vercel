@@ -32,6 +32,12 @@ export async function GET(req: NextRequest) {
         stuckSpend, spendQueue,
       }, { headers: { "cache-control": "no-store" } });
     }
+    // ?view=office: the /office dashboard model (read-only), so its numbers can be checked against this digest.
+    if (req.nextUrl.searchParams.get("view") === "office") {
+      const { loadOfficeDashboard } = await import("@/lib/company/officeDashboardServer");
+      const { getTenantId } = await import("@/lib/tenant");
+      return NextResponse.json({ ok: true, ...(await loadOfficeDashboard(getTenantId())) }, { headers: { "cache-control": "no-store" } });
+    }
     const digest = buildChairmanDigest(since);
     // Project steps count too: a digest that saw only commands read "0 overdue"
     // while project #5 had 13 late steps.

@@ -125,6 +125,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, result: await openProjectSpendStep(body) });
     }
     const result = await runProjectSweep({ projectId: body.projectId, reactivate: body.action === "reactivate", actor: "bridge-master" });
+    // The scheduled sweep also keeps one office KPI snapshot per day (week-over-week deltas).
+    // Best effort: a failure here never changes the sweep's answer.
+    if (body.action === "sweep" && !body.projectId) {
+      const { ensureTodaySnapshot } = await import("@/lib/company/officeDashboardServer");
+      const { getTenantId } = await import("@/lib/tenant");
+      await ensureTodaySnapshot(getTenantId()).catch(() => false);
+    }
     return NextResponse.json({ ok: true, result });
   } catch (error) {
     return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "تعذر تنفيذ الإجراء." }, { status: 400 });
