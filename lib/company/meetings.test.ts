@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { createMemoryStore } from "./meetingsStore";
 import { meetingDetail, meetingList, runMeetingAction, RuleError } from "./meetings";
 import { decidePolicyAsChairman, policiesAwaitingChairman, policyList, runPolicyAction, unappliedFields } from "./policies";
+import { EMPLOYEE_POLICY_DEPARTMENT, POLICY_DEPARTMENTS } from "./policyDepartments";
+import { employeeIds, employeeName } from "./meetings";
 import { isChairmanSession } from "./meetingsBridge";
 
 const T = "t1";
@@ -127,7 +129,7 @@ describe("policies", () => {
     expect(out.dryRun).toBe(true);
     expect(await store.listPolicies(T)).toHaveLength(0);
     const rows = await policyList(store, T);
-    expect(rows.length).toBe(10);
+    expect(rows.length).toBe(Object.keys(POLICY_DEPARTMENTS).length);
     expect(rows.every((r: any) => r.exists === false)).toBe(true);
   });
 });
@@ -139,5 +141,15 @@ describe("chairman session", () => {
     expect(isChairmanSession({ role: "OWNER", authMethod: "SYSTEM_KEY" })).toBe(false);
     expect(isChairmanSession({ role: "ADMIN", authMethod: "CRON" })).toBe(false);
     expect(isChairmanSession({ role: "CEO", authMethod: "SUPABASE" })).toBe(false);
+  });
+});
+
+describe("policy departments", () => {
+  it("every employee, Rayyan (diwan) and It included, maps to a policy department, and every department has an employee", () => {
+    for (const id of employeeIds()) expect(POLICY_DEPARTMENTS[EMPLOYEE_POLICY_DEPARTMENT[id]], id).toBeTruthy();
+    expect(Object.keys(POLICY_DEPARTMENTS).every((d) => Object.values(EMPLOYEE_POLICY_DEPARTMENT).includes(d))).toBe(true);
+    expect(employeeName("diwan")).toBe("ريّان");
+    expect(POLICY_DEPARTMENTS.opportunities).toBe("الفرص والاستخبارات");
+    expect(POLICY_DEPARTMENTS.diwan).toBe("الديوان التنفيذي");
   });
 });

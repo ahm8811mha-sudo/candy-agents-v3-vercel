@@ -32,7 +32,7 @@ curl --http1.1 -s -H "$H1" -H "$H2" -H 'content-type: application/json' "$BASE/a
 ## Policies: `/api/bridge/agents/{id}/policies`
 
 `GET` → one row per department `{ department, departmentName, exists, status, version, awaitingChairman, ... }`. `GET ?department=it` → `{ policy, versions[] }`.
-Departments: `executive, finance, accounting, marketing, operations, sales, procurement, government-relations, governance, it`.
+Departments: `executive, finance, accounting, marketing, operations, sales, procurement, government-relations, governance, opportunities (راصد), diwan (ريّان), it`.
 
 | action | who | fields |
 |---|---|---|
