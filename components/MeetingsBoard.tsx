@@ -24,7 +24,7 @@ export default function MeetingsBoard() {
       <p className={styles.sub}>كل اجتماع بجدول أعماله ومداخلات كل موظف وقراراته. <Link className={styles.link} href="/policies">سياسات الشركة</Link></p>
     </header>
     <div className={styles.panel}>
-      <h2>الاجتماعات <span className={styles.count}>{rows ? num.format(rows.length) : "…"}</span></h2>
+      <h2>اجتماعات الفريق <span className={styles.count}>{rows ? num.format(rows.length) : "…"}</span></h2>
       {!available ? <p className={styles.empty}>سجل اجتماعات الفريق غير جاهز بعد.</p> : null}
       {rows && available && !rows.length ? <p className={styles.empty}>لا اجتماعات مسجلة بعد.</p> : null}
       {rows?.length ? <ul className={styles.list}>{rows.map((m) => <li key={m.id}>
