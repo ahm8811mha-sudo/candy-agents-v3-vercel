@@ -170,3 +170,29 @@ Each item has `id, subject, amountSAR, stage, holder, holderName, createdAt, age
 - `POST /api/bridge/agents/<agent>/steps {action: "deliver"|"submit", taskId, output, sources[]}`: the step moves to **REVIEW** (internal 90%, real-world 60%). `status`/`progress` sent by the employee are never applied; the response always says so: `requested`, `applied`, `statusUnchangedAsRequested`, `ignored[]`, `message` (unknown fields are listed in `ignored` too). Sultan is notified that a step waits for approval.
 - `POST /api/bridge/agents/<sultan|lead>/steps {action: "approve"|"reject", taskId, note}`: Sultan (always) or the project's lead (`projects.lead_agent` / `metadata.leadAgent`) approves → **DONE 100%** (`approvedBy`, `approvedAt`, `approvalNote`, `reviews[]`), or rejects → **IN_PROGRESS** with the note. No self-approval except Sultan. A REAL_WORLD step is not closed: the lead approval is recorded (`leadApprovedBy`) and it stays REVIEW 60% until the Chairman confirms with proof (database guard). Every decision writes a work event (`step_approve` / `step_reject`) and notifies the owner.
 - `POST /api/bridge/projects {action: "correct_step", taskId, actor, revokeApprovalBy?, revokeNote?, hold?: {by, note}, release?: {by, note}}` (master): revokes an approval recorded in error (kept in `reviews[]` with `revokedAt/revokedBy/revokeNote`, listed in `corrections[]`), holds a step ON_HOLD by decision (`heldBy/holdNote`), or releases it to its previous status. Work event `step_correct`; owner notified. Held steps are never escalated as overdue and cannot be handed in until released.
+
+### Owner-execution policy (5/12/2026)
+
+The responsible employee executes a real-world step and closes it with evidence. The Chairman is needed only for three categories, stored as `metadata.requiresChairman`: `spend` (the spend chain, unchanged), `external_send` (an email/message/contact on his behalf) and `legal_signature` (a signature or government filing). The category is explicit when set (`"none"` = no category), otherwise derived from the step (spend flags, then title/description).
+
+- `POST /api/bridge/agents/<agent>/steps` (the step's owner; the master key may act for them):
+
+  ```json
+  {
+    "action": "complete",
+    "taskId": "<task id>",
+    "evidence": {
+      "summary": "what was actually done (20+ chars)",
+      "doneOn": "YYYY-MM-DD",
+      "links": ["https://…"],
+      "files": ["/workspace/… or an attached file name"],
+      "notes": "optional"
+    }
+  }
+  ```
+
+  `summary`, `doneOn` (not in the future) and at least one of `links`/`files`/`notes` (10+ chars) are required; an empty DONE is refused (here and by the database trigger `20261205000100_owner_execution_policy.sql`). Outside the Chairman's categories the step becomes **DONE 100%** at once (`executedBy`, `evidenceNote`, `evidenceDoneOn`, `reviewPending: true`) and Sultan is notified to review it after the fact. In a category the step becomes **REVIEW 60%** with `awaitingChairman: <category>` and appears in the office «يحتاج إجراء منك» for that act only; the Chairman closes it with his confirmation and proof. The response returns `result.ignored[]` (unknown fields, `evidence.*` extras, and any `status`/`progress`, which are never applied) and `howToComplete` (this payload). `GET …/steps` also returns `howToComplete`.
+- Review after the fact: Sultan or the project lead, `{ "action": "approve" | "reject", "taskId", "note" }`. `approve` on a DONE step records `reviewedBy`; `reject` reopens it to IN_PROGRESS with the note and clears the evidence fields, so it needs fresh evidence to close again.
+- `POST /api/bridge/projects {"action":"update_step","taskId","requiresChairman":"spend"|"external_send"|"legal_signature"|"none"}` (master) corrects a step's category.
+- `POST /api/bridge/projects {"action":"owner_execution_policy","apply":true}` (master, idempotent; without `apply` a dry run): steps that waited on the Chairman's proof under the old rule go back to their owners (OPEN/IN_PROGRESS, progress capped at 50, due date +3 days, note «التنفيذ على المسؤول — سياسة 5/12»); a category step stays with the Chairman only if its owner already prepared the deliverable. ON_HOLD, WAITING_FUNDING and closed steps are untouched; nothing is marked DONE.
+- The sweep's overdue escalation now pushes the step's owner as well as Sultan, once a day, with the `complete` payload.

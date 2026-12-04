@@ -124,8 +124,13 @@ produce, and never set an env flag to make a gate turn green.
 
 **Execution honesty is load-bearing.** A `REAL_WORLD` task (a registration, a
 payment, a signed contract) is never marked done because an agent produced the
-paperwork. Only the owner's confirmation, with proof, closes it. A database
-trigger enforces this; never route around it.
+paperwork. Since the Chairman's owner-execution policy of 5/12/2026 it closes
+only with evidence of the real act: the responsible employee's evidence
+(what was done, links/files/notes, the date), reviewed after the fact by
+Sultan or the project lead; or, for the Chairman's three categories (spend, an
+external send on his behalf, a legal signature or government filing), his own
+confirmation with proof. A database trigger enforces both paths
+(`20261205000100_owner_execution_policy.sql`); never route around it.
 
 **Never weaken the CI security audit gate.** When an advisory lands, raise the
 affected package to the *lowest* version outside the advisory range, in

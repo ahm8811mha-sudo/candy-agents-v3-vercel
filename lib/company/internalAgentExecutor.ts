@@ -95,8 +95,9 @@ async function updateAgentTasks(action: CompanyAction, status: "DONE" | "BLOCKED
   }
 
   // An agent deliverable completes INTERNAL work only. REAL_WORLD steps stop
-  // at REVIEW with capped progress; only the owner's confirmation (or a
-  // verified receipt) closes them — the database trigger enforces the same.
+  // at REVIEW with capped progress; the step's owner closes them with evidence
+  // (bridge action: complete), or the Chairman for his three categories — the
+  // database trigger enforces the same.
   let select = supabase.from("tasks").select("id,status,progress_percent,metadata").eq("project_id", action.project_id).contains("metadata", { executionAgent: role });
   if (tenantId) select = select.eq("tenant_id", tenantId);
   const { data: rows, error: selectError } = await select;

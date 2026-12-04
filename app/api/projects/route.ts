@@ -13,8 +13,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { requireCompanyContext } from "@/lib/company-os/context";
 import { logError } from "@/lib/logger";
-import { isDuplicateStep, projectBudgetState, stepAgent } from "@/lib/company/projectSteps";
+import { isDuplicateStep, projectBudgetState, stepAgent, stepWaitingOn } from "@/lib/company/projectSteps";
 import {
+  awaitingChairman,
+  chairmanCategory,
+  isEmployeeExecuted,
   confirmationProof,
   isRealWorldTask,
   summarizeExecutionHonesty,
@@ -97,6 +100,12 @@ export async function GET(req: NextRequest) {
         state: taskExecutionState(task),
         proof: confirmationProof(task),
         agent: stepAgent(task),
+        requiresChairman: chairmanCategory(task),
+        awaitingChairman: awaitingChairman(task),
+        waitingOn: stepWaitingOn(task as never),
+        evidence: isEmployeeExecuted(task) && task.metadata
+          ? { by: String(task.metadata.executedBy), doneOn: typeof task.metadata.evidenceDoneOn === "string" ? task.metadata.evidenceDoneOn : null, summary: String(task.metadata.evidenceNote), links: Array.isArray((task.metadata.evidence as Record<string, unknown> | undefined)?.links) ? ((task.metadata.evidence as Record<string, unknown>).links as unknown[]).map(String).slice(0, 40) : [], files: Array.isArray((task.metadata.evidence as Record<string, unknown> | undefined)?.files) ? ((task.metadata.evidence as Record<string, unknown>).files as unknown[]).map(String).slice(0, 40) : [], reviewedBy: typeof task.metadata.reviewedBy === "string" ? task.metadata.reviewedBy : null }
+          : null,
         output: typeof task.metadata?.output === "string" ? task.metadata.output : null,
         outputBy: typeof task.metadata?.outputBy === "string" ? task.metadata.outputBy : null,
         outputAt: typeof task.metadata?.outputAt === "string" ? task.metadata.outputAt : null,

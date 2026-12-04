@@ -28,6 +28,67 @@ const REAL_WORLD_PATTERNS: RegExp[] = [
   /commercial\s*regist|bank\s*account|payment|license|permit|contract|procure|purchase|government|supplier/i,
 ];
 
+/** The only acts that still wait on the Chairman himself. */
+export type ChairmanCategory = "spend" | "external_send" | "legal_signature";
+export const CHAIRMAN_CATEGORIES: ChairmanCategory[] = ["spend", "external_send", "legal_signature"];
+
+export const chairmanCategoryLabels: Record<ChairmanCategory, string> = {
+  spend: "صرف مالي",
+  external_send: "إرسال أو تواصل خارجي باسمك",
+  legal_signature: "توقيع قانوني أو معاملة حكومية",
+};
+
+/** What the Chairman does on a step of each category, as a button/label. */
+export const chairmanActionLabels: Record<ChairmanCategory, string> = {
+  spend: "قرار الصرف",
+  external_send: "اعتماد الإرسال",
+  legal_signature: "التوقيع / المعاملة الرسمية",
+};
+
+const LEGAL_PATTERNS: RegExp[] = [
+  /توقيع|عقد|تعاقد|اتفاقي/,
+  /سجل\s*تجاري|السجل\s*التجاري|ترخيص|رخصة|تصريح|توثيق\s*رسمي/,
+  /حكوم|وزارة|بلدية|زكاة|ضريب|جمارك|منصة\s*اعتماد|فتح\s*حساب\s*بنكي/,
+  /\bsign(ing|ature)?\b|contract|commercial\s*regist|license|permit|government|tax\s*regist|filing/i,
+];
+
+const EXTERNAL_SEND_PATTERNS: RegExp[] = [
+  /مراسلة|راسل|إرسال\s*(بريد|رسالة|إيميل)|التواصل\s*مع|تواصل\s*مع|الاتصال\s*ب|نشر\s*(إعلان|منشور)/,
+  /outreach|send\s*(an?\s*)?(email|message)|contact\s+(the\s+)?(factor|supplier|vendor|customer)/i,
+];
+
+/**
+ * The Chairman category of a step: an explicit metadata.requiresChairman wins
+ * ("none" means none); otherwise a spend step is "spend", and the title and
+ * description decide between a legal signature, an external send, or none.
+ */
+export function chairmanCategory(task: { title?: string | null; description?: string | null; status?: string | null; metadata?: Record<string, unknown> | null }): ChairmanCategory | null {
+  const metadata = task.metadata || {};
+  const explicit = String(metadata.requiresChairman || "").trim();
+  if (explicit === "none") return null;
+  if ((CHAIRMAN_CATEGORIES as string[]).includes(explicit)) return explicit as ChairmanCategory;
+  if (metadata.requiresFunding === true || String(metadata.requiresFunding) === "true" || Number(metadata.estimatedCostSAR || 0) > 0 || String(task.status || "").toUpperCase() === "WAITING_FUNDING") return "spend";
+  const haystack = `${task.title || ""} ${task.description || ""}`;
+  if (LEGAL_PATTERNS.some((pattern) => pattern.test(haystack))) return "legal_signature";
+  if (EXTERNAL_SEND_PATTERNS.some((pattern) => pattern.test(haystack))) return "external_send";
+  return null;
+}
+
+/** The employee closed this real-world step with evidence (owner-execution policy). */
+export function isEmployeeExecuted(task: HonestyTask): boolean {
+  const metadata = task.metadata || {};
+  const category = String(metadata.requiresChairman || "none");
+  if ((CHAIRMAN_CATEGORIES as string[]).includes(category)) return false;
+  return typeof metadata.executedBy === "string" && metadata.executedBy.trim().length > 0
+    && typeof metadata.evidenceNote === "string" && metadata.evidenceNote.trim().length >= 10;
+}
+
+/** A prepared step waiting on the Chairman's own act (one of his three categories). */
+export function awaitingChairman(task: HonestyTask): ChairmanCategory | null {
+  const value = String(task.metadata?.awaitingChairman || "");
+  return (CHAIRMAN_CATEGORIES as string[]).includes(value) ? (value as ChairmanCategory) : null;
+}
+
 export type ClassifiableStep = {
   title: string;
   description?: string;
@@ -48,8 +109,8 @@ export type HonestyTask = {
 };
 
 export type TaskExecutionState =
-  | "REAL_DONE"        // real-world step confirmed executed by the owner
-  | "PLAN_READY"       // agent finished the paperwork; the real act is pending
+  | "REAL_DONE"        // real-world step executed: employee evidence or the Chairman's confirmation
+  | "PLAN_READY"       // prepared by its owner; waits on the Chairman's own act (spend / external send / legal signature)
   | "WAITING_FUNDING"  // blocked on the CFO/owner budget sign-off
   | "ON_HOLD"          // funding rejected or paused
   | "INTERNAL_DONE"    // internal deliverable completed
@@ -83,8 +144,9 @@ export function taskExecutionState(task: HonestyTask): TaskExecutionState {
   if (status === "ON_HOLD") return "ON_HOLD";
   if (status === "BLOCKED") return "BLOCKED";
   if (isRealWorldTask(task)) {
-    if ((status === "DONE" || status === "ARCHIVED") && isOwnerConfirmed(task)) return "REAL_DONE";
-    if (status === "DONE" || status === "ARCHIVED" || status === "REVIEW" || task.metadata?.readyForOwner) return "PLAN_READY";
+    if ((status === "DONE" || status === "ARCHIVED") && (isOwnerConfirmed(task) || isEmployeeExecuted(task))) return "REAL_DONE";
+    // Only the Chairman's three categories wait on him; everything else is the owner's to execute.
+    if (awaitingChairman(task)) return "PLAN_READY";
     return "IN_PROGRESS";
   }
   return status === "DONE" || status === "ARCHIVED" ? "INTERNAL_DONE" : "IN_PROGRESS";
@@ -92,7 +154,7 @@ export function taskExecutionState(task: HonestyTask): TaskExecutionState {
 
 export const executionStateLabels: Record<TaskExecutionState, string> = {
   REAL_DONE: "نُفذ فعلياً",
-  PLAN_READY: "الخطة جاهزة، ولم تُنفَّذ بعد",
+  PLAN_READY: "جاهزة، تنتظر إجراء رئيس المجلس",
   WAITING_FUNDING: "بانتظار اعتماد التمويل",
   ON_HOLD: "موقوف",
   INTERNAL_DONE: "مكتمل (عمل داخلي)",
@@ -108,7 +170,7 @@ export type HonestySummary = {
   realWorldConfirmed: number;
   planReady: number;
   waitingFunding: number;
-  /** Percentage where real-world steps only count once truly executed. */
+  /** Percentage where real-world steps only count once truly executed (with evidence). */
   honestProgress: number;
 };
 

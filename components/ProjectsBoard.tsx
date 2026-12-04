@@ -27,8 +27,8 @@ import {
   CalendarClock,
   Search,
 } from "lucide-react";
-import type { HonestySummary, TaskExecutionState } from "@/lib/company/executionHonesty";
-import { executionStateLabels } from "@/lib/company/executionHonesty";
+import type { ChairmanCategory, HonestySummary, TaskExecutionState } from "@/lib/company/executionHonesty";
+import { chairmanActionLabels, executionStateLabels } from "@/lib/company/executionHonesty";
 import Link from "next/link";
 import ExecutionProofForm from "./ExecutionProofForm";
 import ExecutionProofView from "./ExecutionProofView";
@@ -54,6 +54,11 @@ type ProjectTask = {
   outputBy?: string | null;
   outputAt?: string | null;
   outputSources?: string[];
+  /** Owner-execution policy (5/12): the Chairman category, and whether the step now waits on him for it. */
+  requiresChairman?: ChairmanCategory | null;
+  awaitingChairman?: ChairmanCategory | null;
+  waitingOn?: string;
+  evidence?: { by: string; doneOn: string | null; summary: string; links: string[]; files: string[]; reviewedBy: string | null } | null;
 };
 
 const AGENT_NAMES: Record<string, string> = {
@@ -78,9 +83,9 @@ const sar = new Intl.NumberFormat("ar-SA-u-nu-latn", { style: "currency", curren
 
 /** Steps are grouped by what the owner has to do about them, not by raw status. */
 const GROUPS: Array<{ key: string; label: string; states: TaskExecutionState[] }> = [
-  { key: "owner", label: "تنتظر تأكيدك الفعلي", states: ["PLAN_READY"] },
+  { key: "owner", label: "تنتظر إجراءك (صرف أو إرسال خارجي أو توقيع)", states: ["PLAN_READY"] },
   { key: "blocked", label: "متوقفة على اعتماد أو تمويل", states: ["WAITING_FUNDING", "BLOCKED", "ON_HOLD"] },
-  { key: "active", label: "قيد العمل", states: ["IN_PROGRESS"] },
+  { key: "active", label: "قيد التنفيذ لدى المسؤولين", states: ["IN_PROGRESS"] },
   { key: "done", label: "منتهية", states: ["REAL_DONE", "INTERNAL_DONE"] },
 ];
 
@@ -177,7 +182,7 @@ export default function ProjectsBoard() {
         <div>
           <h1>المشاريع التنفيذية</h1>
           <p className="page-sub">
-            كل مشروع نشأ عن قرار معتمد، بخطواته ومسؤوليها ومواعيدها. النسبة تحسب الخطوات ذات الأثر الفعلي فقط بعد تأكيدك، لا بمجرد جاهزية الأوراق.
+            كل مشروع نشأ عن قرار معتمد، بخطواته ومسؤوليها ومواعيدها. ينفّذ كل موظف خطواته ويغلقها بدليل، ويراجعها سلطان أو قائد المشروع بعد الإنجاز. لا ينتظرك إلا الصرف والإرسال الخارجي باسمك والتوقيع القانوني.
           </p>
         </div>
         <button className="secondary-btn btn-sm" onClick={() => void load()} aria-label="تحديث">
@@ -187,7 +192,7 @@ export default function ProjectsBoard() {
 
       <div className="decide-summary">
         <div><b>{portfolio.count}</b><small>مشروع قائم</small></div>
-        <div className={portfolio.waitingOwner ? "is-warn" : ""}><b>{portfolio.waitingOwner}</b><small>خطوة تنتظر تأكيدك</small></div>
+        <div className={portfolio.waitingOwner ? "is-warn" : ""}><b>{portfolio.waitingOwner}</b><small>خطوة تنتظر إجراءك</small></div>
         <div className={portfolio.overdue ? "is-late" : ""}><b>{portfolio.overdue}</b><small>خطوة متأخرة</small></div>
         <div><b>{portfolio.waitingFunding}</b><small>بانتظار التمويل</small></div>
       </div>
@@ -241,7 +246,7 @@ export default function ProjectsBoard() {
                     <span style={{ width: `${project.summary.honestProgress}%` }} />
                   </span>
                   <span className="decide-row__meta">
-                    {project.summary.totalTasks} خطوة · {project.summary.planReady} تنتظر تأكيدك
+                    {project.summary.totalTasks} خطوة · {project.summary.planReady} تنتظر إجراءك
                   </span>
                   {project.overdueCount > 0 && (
                     <span className="decide-row__late"><AlertTriangle size={13} /> {project.overdueCount} متأخرة</span>
@@ -265,7 +270,7 @@ export default function ProjectsBoard() {
                     <div className="project-progress__head">
                       <b>{selected.summary.honestProgress}%</b>
                       <small>
-                        اكتمال فعلي: {selected.summary.internalDone} عمل داخلي منجز و{selected.summary.realWorldConfirmed} خطوة مؤكدة فعلياً
+                        اكتمال فعلي: {selected.summary.internalDone} عمل داخلي منجز و{selected.summary.realWorldConfirmed} خطوة فعلية منفّذة بدليل
                         من {selected.summary.totalTasks} خطوة
                       </small>
                     </div>
@@ -274,7 +279,7 @@ export default function ProjectsBoard() {
                     </span>
                     {selected.summary.planReady > 0 && (
                       <p className="project-progress__note">
-                        {selected.summary.planReady} خطوة أنهى الوكلاء أوراقها ولم تُنفَّذ فعلياً بعد، فلا تُحتسب ضمن النسبة حتى تؤكدها.
+                        {selected.summary.planReady} خطوة جهّزها المسؤولون وتنتظر إجراءك (صرف أو إرسال خارجي أو توقيع)، فلا تُحتسب ضمن النسبة حتى تتم.
                       </p>
                     )}
                   </div>
@@ -319,6 +324,16 @@ export default function ProjectsBoard() {
                                 {task.dueDate ? ` · الاستحقاق ${String(task.dueDate).slice(0, 10)}` : ""}
                                 {task.executionKind === "REAL_WORLD" ? " · أثر فعلي" : ""}
                               </small>
+                              {task.executionKind === "REAL_WORLD" && task.state === "IN_PROGRESS" && task.waitingOn && (
+                                <small className="task-row__meta">{task.waitingOn}{task.requiresChairman ? ` · بعد التجهيز: ${chairmanActionLabels[task.requiresChairman]}` : ""}</small>
+                              )}
+                              {task.state === "REAL_DONE" && task.evidence && (
+                                <small className="task-row__proof">
+                                  نفّذها {AGENT_NAMES[task.evidence.by] || task.evidence.by}{task.evidence.doneOn ? ` في ${task.evidence.doneOn}` : ""}: {task.evidence.summary}
+                                  {task.evidence.reviewedBy ? ` · راجعها ${AGENT_NAMES[task.evidence.reviewedBy] || task.evidence.reviewedBy}` : " · بانتظار مراجعة سلطان أو قائد المشروع"}
+                                  {task.evidence.links.map((link) => /^https?:\/\//.test(link) ? <a key={link} href={link} target="_blank" rel="noreferrer"> · رابط</a> : null)}
+                                </small>
+                              )}
                               {task.overdue && (
                                 <small className="task-row__late"><CalendarClock size={13} /> تجاوزت موعد الاستحقاق</small>
                               )}
@@ -355,7 +370,7 @@ export default function ProjectsBoard() {
                                   </button>
                                 </>
                               )}
-                              {(task.state === "PLAN_READY" || (task.executionKind === "REAL_WORLD" && task.state === "IN_PROGRESS")) && (
+                              {task.state === "PLAN_READY" && task.awaitingChairman && (
                                 <button
                                   className="primary-btn btn-sm"
                                   disabled={busyTask === task.id}
@@ -365,7 +380,7 @@ export default function ProjectsBoard() {
                                     setTaskError("");
                                   }}
                                 >
-                                  <ShieldCheck size={14} /> تأكيد التنفيذ الفعلي
+                                  <ShieldCheck size={14} /> {chairmanActionLabels[task.awaitingChairman]}
                                 </button>
                               )}
                               {task.state === "REAL_DONE" && task.proof?.proofId && (

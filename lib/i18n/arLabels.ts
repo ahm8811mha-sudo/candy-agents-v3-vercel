@@ -39,7 +39,7 @@ const STATUS: Record<string, string> = {
   PENDING_CEO_REVIEW: "بانتظار مراجعة الرئيس التنفيذي",
   PENDING_GOVERNANCE: "بانتظار الحوكمة",
   PLANNED: "مخطط",
-  PLAN_READY: "الخطة جاهزة",
+  PLAN_READY: "تنتظر إجراء رئيس المجلس",
   PROMISING: "واعد",
   PROPOSED: "مقترح بانتظار القرار",
   RADAR_DRAFT: "مسودة رادار",

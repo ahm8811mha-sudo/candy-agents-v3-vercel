@@ -10,6 +10,7 @@
  */
 import { getAgent } from "./agents";
 import type { ProjectStepView } from "./projectSteps";
+import { chairmanActionLabels, chairmanCategoryLabels } from "./executionHonesty";
 import type { SpendQueueItem } from "./spendQueue";
 
 export type Tone = "ok" | "wait" | "late" | "none";
@@ -128,9 +129,11 @@ export function buildOfficeDashboard(input: { report: StepsReportLike; spendQueu
   const needsAction: ActionItem[] = [
     ...ownerSpend.map((item) => ({ id: item.id, kind: "spend" as const, title: item.subject, detail: `طلب صرف أكمل سلسلة المراجعة${item.stuck ? ` · متأخر ${item.overdueHours} س عن المهلة` : ""}`, amountSAR: item.amountSAR, since: item.stageSince, href: item.fileHref, hrefLabel: "افتح ملف الصرف", secondaryHref: "/decisions", secondaryLabel: "ملف القرارات" })),
     ...awaitingCommands.map((c) => ({ id: c.id, kind: "command" as const, title: c.text.slice(0, 200), detail: "أمر ينتظر قرارك", amountSAR: null, since: c.updatedAt, href: `/commands#${c.id}`, hrefLabel: "افتح الأمر" })),
+    // Owner-execution policy (5/12): only a prepared step in one of the
+    // Chairman's three categories waits on him; every other step is its owner's.
     ...report.projects.filter((p) => !CLOSED_PROJECT.has(p.status.toUpperCase())).flatMap((p) => live(p)
-      .filter((s) => s.state === "PLAN_READY")
-      .map((s) => ({ id: s.id, kind: "proof" as const, title: s.title, detail: `خطوة فعلية في مشروع #${p.number ?? "؟"} تنتظر إثباتك قبل اعتبارها منجزة`, amountSAR: null, since: s.outputAt || s.updatedAt, href: projectHref(p.id), hrefLabel: "افتح المشروع لإرفاق الإثبات" }))),
+      .filter((s) => s.state === "PLAN_READY" && s.awaitingChairman)
+      .map((s) => ({ id: s.id, kind: "proof" as const, title: s.title, detail: `مشروع #${p.number ?? "؟"} · ${chairmanCategoryLabels[s.awaitingChairman!]}: أعدّها ${personName(s.agent)} وتنتظر إجراءك لهذا فقط`, amountSAR: null, since: s.outputAt || s.updatedAt, href: projectHref(p.id), hrefLabel: chairmanActionLabels[s.awaitingChairman!] }))),
   ];
 
   // 4. Stuck queue: overdue, blocked, waiting funding, held by decision, and stuck spend.
@@ -175,7 +178,7 @@ export function buildOfficeDashboard(input: { report: StepsReportLike; spendQueu
     .filter((p) => p.status.toUpperCase() !== "REJECTED" || p.counts.total > 0)
     .map((p) => {
       const steps = live(p).map((s) => ({
-        id: s.id, title: s.title, status: s.status, statusLabel: s.overdue ? `متأخرة · ${STEP_STATUS_LABEL[s.status.toUpperCase()] || s.status}` : s.state === "PLAN_READY" && s.status.toUpperCase() !== "DONE" ? "تنتظر إثباتك" : STEP_STATUS_LABEL[s.status.toUpperCase()] || s.status,
+        id: s.id, title: s.title, status: s.status, statusLabel: s.overdue ? `متأخرة · ${STEP_STATUS_LABEL[s.status.toUpperCase()] || s.status}` : s.state === "PLAN_READY" && s.awaitingChairman ? `تنتظرك: ${chairmanActionLabels[s.awaitingChairman]}` : s.realWorld && ["TODO", "OPEN", "IN_PROGRESS"].includes(s.status.toUpperCase()) ? s.waitingOn : STEP_STATUS_LABEL[s.status.toUpperCase()] || s.status,
         tone: stepTone(s), ownerName: personName(s.agent), dueDate: s.dueDate, holdNote: s.status.toUpperCase() === "ON_HOLD" ? s.holdNote : null,
         href: s.approvalId ? spendHref(s.approvalId) : projectHref(p.id), hrefLabel: s.approvalId ? "ملف الصرف" : "في المشروع",
       }));
