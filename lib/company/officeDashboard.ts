@@ -11,6 +11,7 @@
 import { getAgent } from "./agents";
 import type { ProjectStepView } from "./projectSteps";
 import { chairmanActionLabels, chairmanCategoryLabels } from "./executionHonesty";
+import { addDays, riyadhToday } from "./riyadhTime";
 import type { SpendQueueItem } from "./spendQueue";
 
 export type Tone = "ok" | "wait" | "late" | "none";
@@ -23,7 +24,7 @@ export type DashboardKpi = { key: KpiKey; label: string; value: number | null; u
 export type ActionItem = { id: string; kind: "spend" | "command" | "proof" | "policy"; title: string; detail: string; amountSAR: number | null; since: string | null; href: string; hrefLabel: string; secondaryHref?: string; secondaryLabel?: string };
 
 export type StuckItem = {
-  id: string; kind: "step" | "spend"; tone: Tone; reason: "overdue" | "held" | "blocked" | "funding" | "spend";
+  id: string; kind: "step" | "spend"; tone: Tone; reason: "overdue" | "held" | "blocked" | "funding" | "spend" | "external" | "decision";
   reasonLabel: string; title: string; projectNumber: number | null; projectHref: string | null;
   ownerId: string; ownerName: string; since: string | null; note: string | null;
   escalation: string; deadline: string | null; href: string; hrefLabel: string;
@@ -74,6 +75,8 @@ export const personName = (id: string | null | undefined) => {
 const projectHref = (id: string) => `/projects?project=${encodeURIComponent(id)}`;
 const spendHref = (id: string) => `/spend/${encodeURIComponent(id)}`;
 
+const clip = (text: string, max = 160) => (text.length > max ? `${text.slice(0, max)}…` : text);
+
 export function stepTone(step: Pick<ProjectStepView, "status" | "overdue" | "state">): Tone {
   const status = step.status.toUpperCase();
   if (step.overdue || status === "BLOCKED") return "late";
@@ -83,7 +86,7 @@ export function stepTone(step: Pick<ProjectStepView, "status" | "overdue" | "sta
 
 /** The snapshot to compare against: the one closest to 7 days ago, within 6 to 8 days. */
 export function weekBaseline(snapshots: KpiSnapshot[], now: Date): KpiSnapshot | null {
-  const today = Date.parse(now.toISOString().slice(0, 10));
+  const today = Date.parse(riyadhToday(now));
   let best: KpiSnapshot | null = null;
   let bestGap = Infinity;
   for (const snap of snapshots) {
@@ -136,7 +139,7 @@ export function buildOfficeDashboard(input: { report: StepsReportLike; spendQueu
     // Chairman's three categories waits on him; every other step is its owner's.
     ...report.projects.filter((p) => !CLOSED_PROJECT.has(p.status.toUpperCase())).flatMap((p) => live(p)
       .filter((s) => s.state === "PLAN_READY" && s.awaitingChairman)
-      .map((s) => ({ id: s.id, kind: "proof" as const, title: s.title, detail: `مشروع #${p.number ?? "؟"} · ${chairmanCategoryLabels[s.awaitingChairman!]}: أعدّها ${personName(s.agent)} وتنتظر إجراءك لهذا فقط`, amountSAR: null, since: s.outputAt || s.updatedAt, href: projectHref(p.id), hrefLabel: chairmanActionLabels[s.awaitingChairman!] }))),
+      .map((s) => ({ id: s.id, kind: "proof" as const, title: s.title, detail: `مشروع #${p.number ?? "؟"} · ${chairmanCategoryLabels[s.awaitingChairman!]}: أعدّها ${personName(s.agent)} وتنتظر إجراءك لهذا فقط${s.awaitingChairman === "external_send" && s.preparedMessage ? ` · الرسالة الجاهزة: ${clip(s.preparedMessage)}` : s.evidence ? ` · الدليل: ${clip(s.evidence.summary)}` : ""}`, amountSAR: null, since: s.outputAt || s.updatedAt, href: projectHref(p.id), hrefLabel: chairmanActionLabels[s.awaitingChairman!] }))),
   ];
 
   // 4. Stuck queue: overdue, blocked, waiting funding, held by decision, and stuck spend.
@@ -148,13 +151,24 @@ export function buildOfficeDashboard(input: { report: StepsReportLike; spendQueu
       const status = s.status.toUpperCase();
       if (!OPEN_STEP.has(status)) continue;
       const base = { id: s.id, kind: "step" as const, title: s.title, projectNumber: p.number, projectHref: projectHref(p.id), ownerId: s.agent, ownerName: personName(s.agent), href: projectHref(p.id), hrefLabel: "افتح المشروع" };
+      if (s.dueRule?.stage === "awaiting_reply" && status !== "ON_HOLD") {
+        const since = s.dueRule.sendApprovedAt;
+        const age = since ? Math.max(0, Math.round((Date.parse(riyadhToday(now)) - Date.parse(riyadhToday(new Date(since)))) / DAY)) : null;
+        stuck.push({ ...base, tone: age !== null && age >= 7 ? "late" : "wait", reason: "external", reasonLabel: `بانتظار رد خارجي${age !== null ? ` منذ ${age} يوم` : ""}`, since: since || null, note: s.dueRule.text,
+          escalation: "يُذكَّر المسؤول يومياً من اليوم الثالث، ويُصعَّد لسلطان من اليوم السابع؛ الموعد = تاريخ الرد + " + s.dueRule.workingDaysAfterReply + " أيام عمل.", deadline: null });
+        continue;
+      }
+      if (s.dueRule?.stage === "pending_decision" && status !== "ON_HOLD") {
+        stuck.push({ ...base, tone: "wait", reason: "decision", reasonLabel: "موعد مرتبط بحدث معلّق بقرار", since: s.dueRule.setAt || s.updatedAt || null, note: s.dueRule.decisionNote || s.dueRule.text, escalation: "تنتظر حسم القرار من سلطان؛ لا تاريخ حتى يبدأ الحدث.", deadline: null });
+        continue;
+      }
       if (status === "ON_HOLD") {
         stuck.push({ ...base, tone: "wait", reason: "held", reasonLabel: s.heldBy ? `موقوفة بقرار ${personName(s.heldBy)}` : "موقوفة", since: s.heldAt || s.updatedAt, note: s.holdNote, escalation: s.heldBy ? "لا تصعيد: تنتظر قرار إعادة الفتح، لا صاحبها." : "لا تصعيد: الخطوة موقوفة.", deadline: null });
       } else if (s.overdue) {
-        const nextDay = new Date(Date.parse(now.toISOString().slice(0, 10)) + DAY).toISOString().slice(0, 10);
+        const nextDay = addDays(riyadhToday(now), 1);
         stuck.push({ ...base, tone: "late", reason: "overdue", reasonLabel: `متأخرة منذ ${s.dueDate}`, since: s.dueDate, note: null,
           escalation: s.escalations ? `صُعّدت إلى ${personName("sultan")} ${s.escalations} مرة، آخرها ${s.escalatedOn || "—"}؛ التصعيد يومي حتى تتحرك.` : `تُصعَّد إلى ${personName("sultan")} في المسح القادم.`,
-          deadline: s.escalatedOn === now.toISOString().slice(0, 10) ? nextDay : now.toISOString().slice(0, 10) });
+          deadline: s.escalatedOn === riyadhToday(now) ? nextDay : riyadhToday(now) });
       } else if (status === "WAITING_FUNDING") {
         const spend = s.approvalId ? spendById.get(s.approvalId) : undefined;
         stuck.push({ ...base, tone: "wait", reason: "funding", reasonLabel: "بانتظار اعتماد التمويل", since: spend?.createdAt || s.updatedAt, note: null,
@@ -173,7 +187,7 @@ export function buildOfficeDashboard(input: { report: StepsReportLike; spendQueu
       escalation: item.escalations ? `صُعّد ${item.escalations} مرة، آخرها ${item.lastEscalatedAt?.slice(0, 10) || "—"}` : `يُصعَّد بعد ${item.slaHours} س في المرحلة`,
       deadline: new Date(Date.parse(item.stageSince) + item.slaHours * 3_600_000).toISOString(), href: item.fileHref, hrefLabel: "افتح ملف الصرف" });
   }
-  const order: Record<StuckItem["reason"], number> = { overdue: 0, blocked: 1, spend: 2, funding: 3, held: 4 };
+  const order: Record<StuckItem["reason"], number> = { overdue: 0, blocked: 1, spend: 2, external: 3, funding: 4, decision: 5, held: 6 };
   stuck.sort((a, b) => order[a.reason] - order[b.reason] || String(a.since || "").localeCompare(String(b.since || "")));
 
   // 5. Drill-down: project -> steps -> linked spend file.

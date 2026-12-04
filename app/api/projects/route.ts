@@ -13,11 +13,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { requireCompanyContext } from "@/lib/company-os/context";
 import { logError } from "@/lib/logger";
-import { isDuplicateStep, projectBudgetState, stepAgent, stepWaitingOn } from "@/lib/company/projectSteps";
+import { riyadhToday } from "@/lib/company/riyadhTime";
+import { isDuplicateStep, projectBudgetState, readDueRule, stepAgent, stepEvidence, stepWaitingOn } from "@/lib/company/projectSteps";
 import {
   awaitingChairman,
   chairmanCategory,
-  isEmployeeExecuted,
   confirmationProof,
   isRealWorldTask,
   summarizeExecutionHonesty,
@@ -80,7 +80,7 @@ export async function GET(req: NextRequest) {
       const group = tasksByProject.get(task.project_id) || [];
       group.push(task); tasksByProject.set(task.project_id, group);
     }
-    const today = new Date().toISOString().slice(0, 10);
+    const today = riyadhToday();
 
     const projects = projectRows.map((project: Record<string, unknown>) => {
       // Merged duplicates stay in the database for the audit trail, not on the board.
@@ -103,9 +103,10 @@ export async function GET(req: NextRequest) {
         requiresChairman: chairmanCategory(task),
         awaitingChairman: awaitingChairman(task),
         waitingOn: stepWaitingOn(task as never),
-        evidence: isEmployeeExecuted(task) && task.metadata
-          ? { by: String(task.metadata.executedBy), doneOn: typeof task.metadata.evidenceDoneOn === "string" ? task.metadata.evidenceDoneOn : null, summary: String(task.metadata.evidenceNote), links: Array.isArray((task.metadata.evidence as Record<string, unknown> | undefined)?.links) ? ((task.metadata.evidence as Record<string, unknown>).links as unknown[]).map(String).slice(0, 40) : [], files: Array.isArray((task.metadata.evidence as Record<string, unknown> | undefined)?.files) ? ((task.metadata.evidence as Record<string, unknown>).files as unknown[]).map(String).slice(0, 40) : [], reviewedBy: typeof task.metadata.reviewedBy === "string" ? task.metadata.reviewedBy : null }
-          : null,
+        evidence: (() => { const e = stepEvidence(task as never); return e ? { ...e, reviewedBy: typeof task.metadata?.reviewedBy === "string" ? task.metadata.reviewedBy : null } : null; })(),
+        acceptanceCriteria: Array.isArray(task.metadata?.acceptanceCriteria) ? (task.metadata.acceptanceCriteria as unknown[]).map(String).slice(0, 20) : [],
+        dueRule: readDueRule(task as never),
+        preparedMessage: typeof task.metadata?.preparedMessage === "string" ? task.metadata.preparedMessage : null,
         output: typeof task.metadata?.output === "string" ? task.metadata.output : null,
         outputBy: typeof task.metadata?.outputBy === "string" ? task.metadata.outputBy : null,
         outputAt: typeof task.metadata?.outputAt === "string" ? task.metadata.outputAt : null,

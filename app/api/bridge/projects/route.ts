@@ -27,6 +27,10 @@ export async function GET(req: NextRequest) {
   try {
     const projectId = req.nextUrl.searchParams.get("projectId") || undefined;
     const includeOutputs = req.nextUrl.searchParams.get("outputs") === "1";
+    if (projectId && req.nextUrl.searchParams.get("detail") === "1") {
+      const { projectDetail } = await import("@/lib/company/projectSteps");
+      return NextResponse.json({ ok: true, ...(await projectDetail(projectId)) });
+    }
     return NextResponse.json({ ok: true, ...(await projectStepsReport(undefined, { projectId, includeOutputs })) });
   } catch (error) {
     return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "تعذر قراءة المشاريع." }, { status: 500 });
@@ -52,7 +56,18 @@ const bodySchema = z.discriminatedUnion("action", [
     executionKind: z.enum(["INTERNAL", "REAL_WORLD"]).optional(),
     /** The Chairman category ("none" = the owner executes and closes it with evidence). */
     requiresChairman: z.enum(["spend", "external_send", "legal_signature", "none"]).optional(),
+    /** Every Chairman act the step needs, in order (e.g. spend, then external_send, then legal_signature). */
+    chairmanActs: z.array(z.enum(["spend", "external_send", "legal_signature"])).max(3).optional(),
     dueDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    description: z.string().trim().min(20).max(4000).optional(),
+    acceptanceCriteria: z.array(z.string().trim().min(5).max(500)).min(1).max(20).optional(),
+    /** An event-based due date (the stored date becomes null until the event fixes it); null removes it. */
+    dueRule: z.object({
+      text: z.string().trim().min(10).max(600),
+      workingDaysAfterReply: z.number().int().min(1).max(60).optional(),
+      stage: z.enum(["awaiting_send_approval", "awaiting_reply", "pending_decision"]).optional(),
+      decisionNote: z.string().trim().max(600).optional(),
+    }).nullable().optional(),
   }),
   /** Owner-execution policy 5/12: move steps that waited on the Chairman's proof back to their owners (dry run unless apply). */
   z.object({ action: z.literal("owner_execution_policy"), apply: z.boolean().optional() }),

@@ -23,6 +23,7 @@ import { getSupabaseAdmin } from "../supabase";
 import { getTenantId } from "../tenant";
 import { awaitingChairman, chairmanActionLabels, chairmanCategory, chairmanCategoryLabels, isEmployeeExecuted, isOwnerConfirmed, isRealWorldTask, REAL_WORLD_AGENT_PROGRESS_CAP, summarizeExecutionHonesty, taskExecutionState, type ChairmanCategory, type TaskExecutionState } from "./executionHonesty";
 import { getAgent } from "./agents";
+import { addDays, addWorkingDays, arDate, daysBetween, riyadhToday } from "./riyadhTime";
 
 const agentName = (id: string) => getAgent(id)?.name || id;
 
@@ -97,7 +98,7 @@ export function isOpenStep(task: Pick<StepRow, "status" | "metadata">): boolean 
   return OPEN.has(String(task.status).toUpperCase()) && !isDuplicateStep(task);
 }
 
-export function isOverdueStep(task: Pick<StepRow, "status" | "due_date" | "metadata">, today = new Date().toISOString().slice(0, 10)): boolean {
+export function isOverdueStep(task: Pick<StepRow, "status" | "due_date" | "metadata">, today = riyadhToday()): boolean {
   if (!task.due_date || !isOpenStep(task)) return false;
   // A step held by decision waits on that decision, not on its owner.
   if (String(task.status).toUpperCase() === "ON_HOLD") return false;
@@ -167,7 +168,7 @@ export type StepPlan = {
 };
 
 /** What the sweep would do to a project's steps; pure, so it is testable. */
-export function planStepSweep(tasks: StepRow[], today = new Date().toISOString().slice(0, 10)): StepPlan {
+export function planStepSweep(tasks: StepRow[], today = riyadhToday()): StepPlan {
   const duplicates = findDuplicateSteps(tasks);
   const dropIds = new Set(duplicates.map((pair) => pair.drop.id));
   const live = tasks.filter((task) => !isDuplicateStep(task) && !dropIds.has(task.id));
@@ -242,8 +243,19 @@ export type ProjectStepView = {
   /** Who the step waits on now, in words (owner-facing). */
   waitingOn: string;
   /** The employee's execution evidence, when the step was closed by its owner. */
-  evidence: { by: string; at: string | null; doneOn: string | null; summary: string; links: string[]; files: string[]; notes: string | null } | null;
+  evidence: { by: string; at: string | null; doneOn: string | null; summary: string; links: string[]; files: string[]; notes: string | null; closedStep: boolean } | null;
   reviewedBy: string | null;
+  /** What the step is and how its completion is judged (set by the master bridge from the project's own plan). */
+  description: string | null;
+  acceptanceCriteria: string[];
+  /** An event-based due date: the date is null until the event fixes it (see DueRule). */
+  dueRule: DueRule | null;
+  /** Every Chairman act the step needs, in order (requiresChairman is the first still open). */
+  chairmanActs: ChairmanCategory[];
+  /** The latest progress note (bridge action: progress). */
+  lastProgressNote: { at: string; by: string; note: string; progress: number } | null;
+  /** The message prepared for an external send, shown to the Chairman with his approval. */
+  preparedMessage: string | null;
   heldBy: string | null;
   heldAt: string | null;
   holdNote: string | null;
@@ -283,22 +295,89 @@ function stepView(task: StepRow, today: string): ProjectStepView {
     waitingOn: stepWaitingOn(task),
     evidence: stepEvidence(task),
     reviewedBy: typeof metadata.reviewedBy === "string" ? metadata.reviewedBy : null,
+    description: String(task.description || task.content || "").trim() || null,
+    acceptanceCriteria: Array.isArray(metadata.acceptanceCriteria) ? metadata.acceptanceCriteria.map(String).slice(0, 20) : [],
+    dueRule: readDueRule(task),
+    chairmanActs: Array.isArray(metadata.chairmanActs) ? metadata.chairmanActs.map(String).filter((v): v is ChairmanCategory => ["spend", "external_send", "legal_signature"].includes(v)) : [],
+    lastProgressNote: lastProgressNote(task),
+    preparedMessage: typeof metadata.preparedMessage === "string" ? metadata.preparedMessage : null,
   };
 }
 
-function stepEvidence(task: StepRow): ProjectStepView["evidence"] {
-  const metadata = meta(task);
-  if (!isEmployeeExecuted(task)) return null;
-  const raw = (metadata.evidence && typeof metadata.evidence === "object" ? metadata.evidence : {}) as Record<string, unknown>;
-  const list = (value: unknown) => (Array.isArray(value) ? value.map(String).slice(0, 40) : []);
+/**
+ * An event-based due date (Sultan, 5/12): e.g. "the Chairman approves the
+ * factory send, then the factory replies, then +5 working days". The step's
+ * due_date stays null until the reply fixes it, and every stage is visible:
+ * - awaiting_send_approval: the prepared message waits in the Chairman's «يحتاج إجراء منك»;
+ * - awaiting_reply: the send is approved; the stuck queue shows the wait and its age;
+ * - dated: the reply came; due_date = reply date + N working days (Sun–Thu, Riyadh);
+ * - pending_decision: the rule is recorded but a company decision blocks the first event.
+ */
+export type DueRule = {
+  kind: "event";
+  text: string;
+  stage: "awaiting_send_approval" | "awaiting_reply" | "dated" | "pending_decision";
+  workingDaysAfterReply: number;
+  decisionNote?: string | null;
+  sendApprovedAt?: string | null;
+  sendApprovedBy?: string | null;
+  replyReceivedOn?: string | null;
+  setBy?: string;
+  setAt?: string;
+};
+
+export function readDueRule(task: Pick<StepRow, "metadata">): DueRule | null {
+  const raw = meta(task).dueRule;
+  if (!raw || typeof raw !== "object") return null;
+  const rule = raw as Record<string, unknown>;
+  if (rule.kind !== "event") return null;
+  const stage = String(rule.stage || "");
   return {
-    by: String(metadata.executedBy),
-    at: typeof metadata.executedAt === "string" ? metadata.executedAt : null,
-    doneOn: typeof metadata.evidenceDoneOn === "string" ? metadata.evidenceDoneOn : null,
-    summary: String(metadata.evidenceNote),
-    links: list(raw.links),
-    files: list(raw.files),
-    notes: typeof raw.notes === "string" ? raw.notes : null,
+    kind: "event",
+    text: String(rule.text || ""),
+    stage: (["awaiting_send_approval", "awaiting_reply", "dated", "pending_decision"].includes(stage) ? stage : "awaiting_send_approval") as DueRule["stage"],
+    workingDaysAfterReply: Number(rule.workingDaysAfterReply || 5),
+    decisionNote: typeof rule.decisionNote === "string" ? rule.decisionNote : null,
+    sendApprovedAt: typeof rule.sendApprovedAt === "string" ? rule.sendApprovedAt : null,
+    sendApprovedBy: typeof rule.sendApprovedBy === "string" ? rule.sendApprovedBy : null,
+    replyReceivedOn: typeof rule.replyReceivedOn === "string" ? rule.replyReceivedOn : null,
+    setBy: typeof rule.setBy === "string" ? rule.setBy : undefined,
+    setAt: typeof rule.setAt === "string" ? rule.setAt : undefined,
+  };
+}
+
+function lastProgressNote(task: StepRow): ProjectStepView["lastProgressNote"] {
+  const notes = meta(task).progressNotes;
+  if (!Array.isArray(notes) || !notes.length) return null;
+  const last = notes[notes.length - 1] as Record<string, unknown>;
+  return { at: String(last.at || ""), by: String(last.by || ""), note: String(last.note || ""), progress: Number(last.progress || 0) };
+}
+
+/**
+ * The evidence stored on a step, whether it closed the step (employee
+ * execution) or prepared it for the Chairman's act (REVIEW + awaitingChairman).
+ */
+export function stepEvidence(task: Pick<StepRow, "metadata" | "status">): ProjectStepView["evidence"] {
+  const metadata = meta(task);
+  const raw = (metadata.evidence && typeof metadata.evidence === "object" ? metadata.evidence : null) as Record<string, unknown> | null;
+  const list = (value: unknown) => (Array.isArray(value) ? value.map(String).slice(0, 40) : []);
+  if (raw && typeof raw.summary === "string") {
+    return {
+      by: String(raw.by || metadata.executedBy || metadata.preparedBy || ""),
+      at: typeof raw.at === "string" ? raw.at : null,
+      doneOn: typeof raw.doneOn === "string" ? raw.doneOn : null,
+      summary: raw.summary,
+      links: list(raw.links),
+      files: list(raw.files),
+      notes: typeof raw.notes === "string" ? raw.notes : null,
+      closedStep: isEmployeeExecuted(task as StepRow),
+    };
+  }
+  if (!isEmployeeExecuted(task as StepRow)) return null;
+  return {
+    by: String(metadata.executedBy), at: typeof metadata.executedAt === "string" ? metadata.executedAt : null,
+    doneOn: typeof metadata.evidenceDoneOn === "string" ? metadata.evidenceDoneOn : null, summary: String(metadata.evidenceNote),
+    links: [], files: [], notes: null, closedStep: true,
   };
 }
 
@@ -309,6 +388,9 @@ export function stepWaitingOn(task: StepRow): string {
   if (status === "DONE" || status === "ARCHIVED") return "منجزة";
   if (status === "ON_HOLD") return meta(task).heldBy ? `موقوفة بقرار ${agentName(String(meta(task).heldBy))}` : "موقوفة";
   if (status === "WAITING_FUNDING") return "بانتظار قرار الصرف (سلسلة الصرف)";
+  const rule = readDueRule(task);
+  if (rule?.stage === "awaiting_reply") return `بانتظار رد الطرف الخارجي (اعتُمد الإرسال ${rule.sendApprovedAt ? arDate(rule.sendApprovedAt.slice(0, 10)) : ""})؛ الموعد = تاريخ الرد + ${rule.workingDaysAfterReply} أيام عمل`;
+  if (rule?.stage === "pending_decision") return `موعد مرتبط بحدث، والحدث الأول معلّق بقرار: ${rule.decisionNote || rule.text}`;
   const waiting = awaitingChairman(task);
   if (waiting === "external_send") return `جاهزة: الإرسال الخارجي ينتظر موافقة رئيس المجلس (أعدّه ${owner})`;
   if (waiting === "legal_signature") return `جاهزة: تنتظر توقيع رئيس المجلس أو المعاملة الرسمية (أعدّها ${owner})`;
@@ -319,7 +401,7 @@ export function stepWaitingOn(task: StepRow): string {
 
 /** Every project with its steps, plus what is stuck; read-only. */
 export async function projectStepsReport(tenantId = getTenantId(), options: { includeOutputs?: boolean; projectId?: string } = {}) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = riyadhToday();
   const { projects, tasks } = await loadSteps(tenantId, options.projectId ? [options.projectId] : undefined);
   const byProject = new Map<string, StepRow[]>();
   for (const task of tasks) {
@@ -367,6 +449,32 @@ export async function projectStepsReport(tenantId = getTenantId(), options: { in
   };
 }
 
+/**
+ * One project in full for the master bridge: its stored row (request,
+ * source, dates) and each step's description, acceptance criteria and
+ * metadata, without the long deliverable texts.
+ */
+export async function projectDetail(projectId: string, tenantId = getTenantId()) {
+  const client = getSupabaseAdmin();
+  if (!client) throw new Error("يتطلب قاعدة البيانات.");
+  const { data: project, error } = await client.from("projects").select("*").eq("id", projectId).eq("tenant_id", tenantId).maybeSingle();
+  if (error) throw error;
+  if (!project) throw new Error("المشروع غير موجود.");
+  const { data: rows, error: rowsError } = await client.from("tasks").select("*").eq("tenant_id", tenantId).eq("project_id", projectId).order("created_at").order("id");
+  if (rowsError) throw rowsError;
+  const trim = (value: unknown, max = 4000) => (typeof value === "string" && value.length > max ? `${value.slice(0, max)}…` : value);
+  const strip = (metadata: unknown) => {
+    const m = { ...((metadata && typeof metadata === "object" ? metadata : {}) as Record<string, unknown>) };
+    for (const key of ["output", "outputHistory", "preparedMessage"]) if (typeof m[key] === "string") m[key] = trim(m[key], 600);
+    return m;
+  };
+  const shapedProject = Object.fromEntries(Object.entries(project as Record<string, unknown>).map(([key, value]) => [key, key === "metadata" ? value : trim(value)]));
+  return {
+    project: shapedProject,
+    steps: ((rows || []) as Array<Record<string, unknown>>).map((row) => ({ ...Object.fromEntries(Object.entries(row).map(([key, value]) => [key, key === "metadata" ? strip(value) : trim(value)])) })),
+  };
+}
+
 /** Steps an employee owns and can work on now. */
 export async function stepsForAgent(agentId: string, tenantId = getTenantId()) {
   const report = await projectStepsReport(tenantId);
@@ -389,7 +497,7 @@ export async function sweepProjectSteps(options: { tenantId?: string; projectId?
   const summary = { released: 0, toFunding: 0, duplicates: 0, escalated: 0, reactivated: [] as string[], projects: projects.length };
   if (!client) return summary;
   const now = new Date().toISOString();
-  const today = now.slice(0, 10);
+  const today = riyadhToday();
   const actor = options.actor || "project-sweep";
   const byId = new Map(tasks.map((task) => [task.id, task]));
 
@@ -448,6 +556,24 @@ export async function sweepProjectSteps(options: { tenantId?: string; projectId?
       summary.reactivated.push(String(project.id));
     }
 
+    // An event-based due date waiting on an external reply is never silent:
+    // the owner is reminded daily from day 3, Sultan from day 7.
+    for (const task of projectTasks) {
+      const rule = readDueRule(task);
+      if (!rule || rule.stage !== "awaiting_reply" || !rule.sendApprovedAt || !isOpenStep(task)) continue;
+      const metadata = meta(task);
+      if (String(metadata.escalatedOn || "") === today) continue;
+      const age = daysBetween(riyadhToday(new Date(rule.sendApprovedAt)), today);
+      if (age < 3) continue;
+      await client.from("tasks").update({ metadata: { ...metadata, escalatedOn: today, replyWaitDays: age }, updated_at: now }).eq("id", task.id).eq("tenant_id", tenantId);
+      const agent = stepAgent(task);
+      if (options.notify) {
+        await options.notify(agent, `خطوتك «${task.title}» تنتظر رد الطرف الخارجي منذ ${age} يوم. تابع الرد، وعند وصوله سجّله: POST /api/bridge/agents/${agent}/steps {"action":"external_reply","taskId":"${task.id}","receivedOn":"YYYY-MM-DD","summary":"…"}`).catch(() => undefined);
+        if (age >= 7) await options.notify("sultan", `خطوة «${task.title}» في مشروع #${project.project_number ?? "؟"} لدى ${agentName(agent)} تنتظر رداً خارجياً منذ ${age} يوم بعد اعتماد الإرسال.`).catch(() => undefined);
+      }
+      summary.escalated += 1;
+    }
+
     for (const item of plan.overdue) {
       const task = byId.get(item.id)!;
       const metadata = meta(task);
@@ -456,9 +582,9 @@ export async function sweepProjectSteps(options: { tenantId?: string; projectId?
         .eq("id", item.id).eq("tenant_id", tenantId);
       summary.escalated += 1;
       if (options.notify) {
-        await options.notify("sultan", `تصعيد تأخر: خطوة «${item.title}» في مشروع #${project.project_number ?? "؟"} لدى ${agentName(item.agent)} تجاوزت موعدها (${item.dueDate}). تابعها معه حتى تُنفَّذ.`).catch(() => undefined);
+        await options.notify("sultan", `تصعيد تأخر: خطوة «${item.title}» في مشروع #${project.project_number ?? "؟"} لدى ${agentName(item.agent)} تجاوزت موعدها (${arDate(item.dueDate)}). تابعها معه حتى تُنفَّذ.`).catch(() => undefined);
         // The owner is pushed too: the step is theirs to execute (owner-execution policy 5/12).
-        if (item.agent !== "sultan") await options.notify(item.agent, ownerReminder(task, Number(project.project_number) || null, `تجاوزت موعدها (${item.dueDate}) وصُعّدت لسلطان`)).catch(() => undefined);
+        if (item.agent !== "sultan") await options.notify(item.agent, ownerReminder(task, Number(project.project_number) || null, `تجاوزت موعدها (${arDate(item.dueDate)}) وصُعّدت لسلطان`)).catch(() => undefined);
       }
     }
   }
@@ -694,7 +820,7 @@ export async function approveStep(approverId: string, input: { taskId: string; d
 export type EvidenceInput = { summary: string; doneOn: string; links?: string[]; files?: string[]; notes?: string };
 
 /** Pure checks on an employee's evidence; returns the problems in words. */
-export function evidenceProblems(evidence: Partial<EvidenceInput> | null | undefined, today = new Date().toISOString().slice(0, 10)): string[] {
+export function evidenceProblems(evidence: Partial<EvidenceInput> | null | undefined, today = riyadhToday()): string[] {
   const problems: string[] = [];
   const summary = String(evidence?.summary || "").trim();
   if (summary.length < 20) problems.push("evidence.summary: اكتب ما نُفّذ فعلاً (20 حرفاً على الأقل)");
@@ -760,6 +886,9 @@ export async function completeStep(agentId: string, input: { taskId: string; evi
     nextStatus = "REVIEW";
     progress = REAL_WORLD_AGENT_PROGRESS_CAP;
     Object.assign(base, { awaitingChairman: category, readyForOwner: true, preparedBy: agentId, preparedAt: now, awaitingApproval: false });
+    if (category === "external_send") base.preparedMessage = (evidence.notes || evidence.summary).slice(0, 4000);
+    const rule = readDueRule(task);
+    if (rule && category === "external_send" && rule.stage !== "pending_decision") base.dueRule = { ...rule, stage: "awaiting_send_approval" };
     message = `سُجّل ما نفّذته. بقي إجراء واحد لرئيس المجلس: «${chairmanActionLabels[category]}» (${chairmanCategoryLabels[category]})، ثم تُغلق الخطوة.`;
   } else {
     nextStatus = "DONE";
@@ -780,6 +909,141 @@ export async function completeStep(agentId: string, input: { taskId: string; evi
   return { taskId: task.id, projectId: task.project_id, title: task.title, owner, previous: { status, progress: Number(task.progress_percent || 0) }, status: nextStatus, progress, requiresChairman: category, awaitingChairman: category, message };
 }
 
+export type ProgressInput = { taskId: string; note: string; progress?: number | null; output?: string | null; sources?: string[]; requestedStatus?: string | null; ignoredFields?: string[]; master?: boolean };
+
+/** Highest progress a progress note may set: DONE (100) comes only from complete or an approval. */
+export const PROGRESS_NOTE_MAX = 95;
+
+/** Pure: what a progress note applies, and what it reads back as not applied. */
+export function planProgress(current: { status: string; progress: number; awaitingChairman: boolean }, input: { progress?: number | null; requestedStatus?: string | null; ignoredFields?: string[] }) {
+  const ignored = [...(input.ignoredFields || [])];
+  const status = current.status.toUpperCase();
+  const nextStatus = ["TODO", "OPEN", "BLOCKED"].includes(status) ? "IN_PROGRESS" : status;
+  let progress = current.progress;
+  const asked = typeof input.progress === "number" && Number.isFinite(input.progress) ? input.progress : null;
+  if (asked !== null) {
+    if (current.awaitingChairman) ignored.push(`progress=${asked} (الخطوة جاهزة وتنتظر إجراء رئيس المجلس)`);
+    else {
+      progress = Math.round(Math.min(Math.max(asked, 0), PROGRESS_NOTE_MAX));
+      if (progress !== asked) ignored.push(`progress=${asked} (طُبّق ${progress}: الحد ${PROGRESS_NOTE_MAX}، والإغلاق عبر complete)`);
+    }
+  } else if (status !== nextStatus && progress < 10) progress = 10;
+  const askedStatus = String(input.requestedStatus || "").trim();
+  if (askedStatus && normalizeStatus(askedStatus) !== nextStatus) ignored.push(`status=${askedStatus} (التقدم لا يغيّر الحالة؛ الإغلاق عبر complete)`);
+  return { status: nextStatus, progress, ignored };
+}
+
+/**
+ * An employee records progress on their step: a note (output, or
+ * evidence.summary / evidence.notes) and optionally a progress % within
+ * 0–95. Never closes the step. What was not applied is read back.
+ */
+export async function progressStep(agentId: string, input: ProgressInput, tenantId = getTenantId()) {
+  const client = getSupabaseAdmin();
+  if (!client) throw new Error("يتطلب قاعدة البيانات.");
+  const note = String(input.note || "").trim();
+  if (note.length < 10) throw new Error("ملاحظة التقدم مطلوبة (10 أحرف على الأقل) في output أو evidence.summary أو evidence.notes.");
+  const { data, error } = await client.from("tasks").select("id,project_id,title,status,owner_role,progress_percent,metadata").eq("id", input.taskId).eq("tenant_id", tenantId).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error("الخطوة غير موجودة.");
+  const task = data as StepRow;
+  const owner = stepAgent(task);
+  if (owner !== agentId && !input.master) throw new Error("هذه الخطوة ليست مسندة إليك.");
+  if (isDuplicateStep(task)) throw new Error("هذه الخطوة مدموجة في خطوة أخرى.");
+  const status = String(task.status).toUpperCase();
+  if (status === "ON_HOLD") throw new Error(`الخطوة موقوفة${meta(task).heldBy ? ` بقرار ${agentName(String(meta(task).heldBy))}` : ""}.`);
+  if (status === "WAITING_FUNDING") throw new Error("خطوة صرف: لا تُنفَّذ قبل قرار سلسلة الصرف.");
+  if (status === "DONE" || status === "ARCHIVED") throw new Error("الخطوة مغلقة؛ يعيد فتحها سلطان أو قائد المشروع (reject).");
+  const metadata = meta(task);
+  const plan = planProgress({ status, progress: Number(task.progress_percent || 0), awaitingChairman: Boolean(awaitingChairman(task)) }, input);
+  const now = new Date().toISOString();
+  const next: Record<string, unknown> = {
+    ...metadata,
+    assignedAgent: owner,
+    progressNotes: [...(Array.isArray(metadata.progressNotes) ? metadata.progressNotes.slice(-9) : []), { at: now, by: agentId, note: note.slice(0, 2000), progress: plan.progress, sources: (input.sources || []).slice(0, 20) }],
+  };
+  const output = String(input.output || "").trim();
+  if (output.length >= 40) {
+    const history = Array.isArray(metadata.outputHistory) ? metadata.outputHistory.slice(-4) : [];
+    Object.assign(next, { output: output.slice(0, 60_000), outputBy: agentId, outputAt: now, outputSources: (input.sources || []).slice(0, 40), outputHistory: typeof metadata.output === "string" ? [...history, { at: metadata.outputAt, by: metadata.outputBy, length: String(metadata.output).length }] : history });
+  }
+  const { error: updateError } = await client.from("tasks").update({ status: plan.status, progress_percent: plan.progress, metadata: next, updated_at: now }).eq("id", task.id).eq("tenant_id", tenantId);
+  if (updateError) throw updateError;
+  const askedProgress = typeof input.progress === "number" ? input.progress : null;
+  return {
+    taskId: task.id, projectId: task.project_id, title: task.title, owner,
+    previous: { status, progress: Number(task.progress_percent || 0) },
+    status: plan.status, progress: plan.progress,
+    requested: { status: input.requestedStatus || null, progress: askedProgress },
+    applied: { status: plan.status, progress: plan.progress, note: note.slice(0, 200) },
+    ignored: plan.ignored,
+    statusUnchangedAsRequested: plan.ignored.some((i) => i.startsWith("status=") || i.startsWith("progress=")),
+    message: `سُجّل التقدم: «${plan.status === "IN_PROGRESS" ? "قيد التنفيذ" : plan.status}» ${plan.progress}%.${plan.ignored.length ? ` لم يُطبَّق: ${plan.ignored.join("، ")}.` : ""} الإغلاق بالدليل عبر action: complete.`,
+  };
+}
+
+/**
+ * The Chairman approves a prepared external send (his own session in the
+ * site, never an agent). The step goes back to its owner to send; an
+ * event-based due date moves to "awaiting the reply". His next act, if the
+ * step needs another (chairmanActs), becomes the step's category.
+ */
+export async function approveExternalSend(input: { taskId: string; actorId: string; note?: string }, tenantId = getTenantId()) {
+  const client = getSupabaseAdmin();
+  if (!client) throw new Error("يتطلب قاعدة البيانات.");
+  const { data, error } = await client.from("tasks").select("id,project_id,title,status,owner_role,progress_percent,metadata").eq("id", input.taskId).eq("tenant_id", tenantId).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error("الخطوة غير موجودة.");
+  const task = data as StepRow;
+  if (awaitingChairman(task) !== "external_send") throw new Error("هذه الخطوة لا تنتظر اعتماد إرسال خارجي.");
+  const metadata = meta(task);
+  const now = new Date().toISOString();
+  const acts = (Array.isArray(metadata.chairmanActs) ? metadata.chairmanActs.map(String) : []).filter((act) => act !== "external_send" && act !== "spend");
+  const next: Record<string, unknown> = {
+    ...metadata,
+    chairmanSendApproval: { at: now, by: input.actorId, note: input.note || null },
+    requiresChairman: acts[0] || "none",
+  };
+  for (const key of ["awaitingChairman", "readyForOwner"]) delete next[key];
+  const rule = readDueRule(task);
+  if (rule) next.dueRule = { ...rule, stage: "awaiting_reply", sendApprovedAt: now, sendApprovedBy: input.actorId };
+  const { error: updateError } = await client.from("tasks").update({ status: "IN_PROGRESS", metadata: next, updated_at: now }).eq("id", task.id).eq("tenant_id", tenantId);
+  if (updateError) throw updateError;
+  return { taskId: task.id, title: task.title, owner: stepAgent(task), status: "IN_PROGRESS", dueRule: next.dueRule || null, requiresChairman: next.requiresChairman };
+}
+
+/**
+ * The owner records the external party's reply on a step whose due date
+ * waits for it: the due date becomes the reply date + N working days
+ * (Sunday–Thursday, Riyadh).
+ */
+export async function recordExternalReply(agentId: string, input: { taskId: string; receivedOn: string; summary: string; links?: string[]; files?: string[]; master?: boolean }, tenantId = getTenantId()) {
+  const client = getSupabaseAdmin();
+  if (!client) throw new Error("يتطلب قاعدة البيانات.");
+  const today = riyadhToday();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.receivedOn) || input.receivedOn > today) throw new Error("receivedOn: تاريخ الرد بصيغة YYYY-MM-DD ولا يكون بعد اليوم (توقيت الرياض).");
+  if (String(input.summary || "").trim().length < 10) throw new Error("summary: لخّص الرد (10 أحرف على الأقل).");
+  const { data, error } = await client.from("tasks").select("id,project_id,title,status,owner_role,progress_percent,metadata").eq("id", input.taskId).eq("tenant_id", tenantId).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error("الخطوة غير موجودة.");
+  const task = data as StepRow;
+  const owner = stepAgent(task);
+  if (owner !== agentId && !input.master) throw new Error("هذه الخطوة ليست مسندة إليك.");
+  const rule = readDueRule(task);
+  if (!rule || rule.stage !== "awaiting_reply") throw new Error("هذه الخطوة لا تنتظر رداً خارجياً (يلزم اعتماد الإرسال أولاً).");
+  const due = addWorkingDays(input.receivedOn, rule.workingDaysAfterReply);
+  const metadata = meta(task);
+  const now = new Date().toISOString();
+  const next = {
+    ...metadata,
+    dueRule: { ...rule, stage: "dated", replyReceivedOn: input.receivedOn },
+    externalReply: { receivedOn: input.receivedOn, summary: input.summary.trim().slice(0, 2000), links: (input.links || []).slice(0, 20), files: (input.files || []).slice(0, 20), by: agentId, at: now },
+  };
+  const { error: updateError } = await client.from("tasks").update({ due_date: due, metadata: next, updated_at: now }).eq("id", task.id).eq("tenant_id", tenantId);
+  if (updateError) throw updateError;
+  return { taskId: task.id, title: task.title, owner, receivedOn: input.receivedOn, dueDate: due, message: `سُجّل الرد (${arDate(input.receivedOn)}). الموعد صار ${arDate(due)} (+${rule.workingDaysAfterReply} أيام عمل، الأحد–الخميس).` };
+}
+
 /** The note written on steps moved back to their owners by the 5/12 policy. */
 export const OWNER_POLICY_NOTE = "التنفيذ على المسؤول — سياسة 5/12";
 
@@ -797,7 +1061,7 @@ export type PolicyMigrationItem = {
  * only when its owner already prepared the deliverable; otherwise it goes back
  * to the owner like every other step. Nothing is marked DONE here.
  */
-export function planPolicyMigration(task: StepRow, today = new Date().toISOString().slice(0, 10)): Omit<PolicyMigrationItem, "projectNumber" | "ownerName"> | null {
+export function planPolicyMigration(task: StepRow, today = riyadhToday()): Omit<PolicyMigrationItem, "projectNumber" | "ownerName"> | null {
   const metadata = meta(task);
   const status = String(task.status).toUpperCase();
   if (!isRealWorldTask(task) || isDuplicateStep(task)) return null;
@@ -811,7 +1075,7 @@ export function planPolicyMigration(task: StepRow, today = new Date().toISOStrin
   if (category && prepared) {
     return { taskId: task.id, projectId: task.project_id, title: task.title, owner: stepAgent(task), from, to: { status: "REVIEW", progress, dueDate: from.dueDate }, chairmanCategory: category, waitsOnChairman: true, reason: `مُعدّة وتنتظر رئيس المجلس لـ«${chairmanActionLabels[category]}» فقط` };
   }
-  const due = new Date(Date.parse(today) + 3 * 86_400_000).toISOString().slice(0, 10);
+  const due = addDays(today, 3);
   const nextStatus = progress > 0 || typeof metadata.output === "string" ? "IN_PROGRESS" : "TODO";
   return {
     taskId: task.id, projectId: task.project_id, title: task.title, owner: stepAgent(task), from,
@@ -831,7 +1095,7 @@ export async function migrateOwnerExecutionPolicy(options: { apply?: boolean; ac
   const { client, projects, tasks } = await loadSteps(tenantId);
   const numberOf = new Map(projects.map((p) => [String(p.id), (p.project_number as number | null) ?? null]));
   const statusOf = new Map(projects.map((p) => [String(p.id), String(p.status || "").toUpperCase()]));
-  const today = new Date().toISOString().slice(0, 10);
+  const today = riyadhToday();
   const now = new Date().toISOString();
   const items: PolicyMigrationItem[] = [];
   for (const task of tasks) {
@@ -872,7 +1136,7 @@ export async function migrateOwnerExecutionPolicy(options: { apply?: boolean; ac
     }).eq("id", task.id).eq("tenant_id", tenantId).eq("status", task.status);
     if (error) throw error;
     if (options.notify && !plan.waitsOnChairman) {
-      await options.notify(plan.owner, `${OWNER_POLICY_NOTE}: ${ownerReminder({ ...task, metadata: next }, item.projectNumber, `عادت إليك للتنفيذ، والموعد الجديد ${plan.to.dueDate}`)}`).catch(() => undefined);
+      await options.notify(plan.owner, `${OWNER_POLICY_NOTE}: ${ownerReminder({ ...task, metadata: next }, item.projectNumber, `عادت إليك للتنفيذ، والموعد الجديد ${arDate(plan.to.dueDate)}`)}`).catch(() => undefined);
     }
   }
   if (options.apply && options.notify && items.length) {
@@ -903,12 +1167,17 @@ export async function restoreProgressedSteps(snapshot: Array<{ id: string; statu
 }
 
 /** Master-only correction of a step: reassign its owner or fix its execution kind. */
-export async function updateStepRouting(input: { taskId: string; agentId?: string; executionKind?: "INTERNAL" | "REAL_WORLD"; requiresChairman?: ChairmanCategory | "none"; dueDate?: string; actor: string }, tenantId = getTenantId()) {
+export async function updateStepRouting(input: {
+  taskId: string; agentId?: string; executionKind?: "INTERNAL" | "REAL_WORLD"; requiresChairman?: ChairmanCategory | "none"; dueDate?: string; actor: string;
+  description?: string; acceptanceCriteria?: string[]; chairmanActs?: ChairmanCategory[];
+  dueRule?: { text: string; workingDaysAfterReply?: number; stage?: DueRule["stage"]; decisionNote?: string } | null;
+}, tenantId = getTenantId()) {
   const client = getSupabaseAdmin();
   if (!client) throw new Error("يتطلب قاعدة البيانات.");
   const { data, error } = await client.from("tasks").select("id,status,metadata").eq("id", input.taskId).eq("tenant_id", tenantId).maybeSingle();
   if (error) throw error;
   if (!data) throw new Error("الخطوة غير موجودة.");
+  if (input.dueRule && input.dueDate) throw new Error("dueDate وdueRule لا يجتمعان: الموعد إما تاريخ أو مرتبط بحدث.");
   const metadata = meta(data as StepRow);
   const status = String((data as StepRow).status).toUpperCase();
   if (input.executionKind === "INTERNAL" && metadata.executionKind === "REAL_WORLD" && ["DONE", "REVIEW"].includes(status)) {
@@ -919,10 +1188,19 @@ export async function updateStepRouting(input: { taskId: string; agentId?: strin
     ...(input.agentId ? { assignedAgent: input.agentId, reassignedBy: input.actor, reassignedAt: new Date().toISOString() } : {}),
     ...(input.executionKind ? { executionKind: input.executionKind } : {}),
     ...(input.requiresChairman ? { requiresChairman: input.requiresChairman, requiresChairmanSetBy: input.actor } : {}),
-  };
-  const { error: updateError } = await client.from("tasks").update({ metadata: next, updated_at: new Date().toISOString(), ...(input.dueDate ? { due_date: input.dueDate } : {}) }).eq("id", input.taskId).eq("tenant_id", tenantId);
+    ...(input.chairmanActs ? { chairmanActs: input.chairmanActs } : {}),
+    ...(input.acceptanceCriteria ? { acceptanceCriteria: input.acceptanceCriteria.map((c) => c.trim()).filter(Boolean).slice(0, 20), acceptanceSetBy: input.actor, acceptanceSetAt: new Date().toISOString() } : {}),
+    ...(input.dueRule ? { dueRule: { kind: "event", text: input.dueRule.text, stage: input.dueRule.stage || "awaiting_send_approval", workingDaysAfterReply: input.dueRule.workingDaysAfterReply ?? 5, decisionNote: input.dueRule.decisionNote || null, setBy: input.actor, setAt: new Date().toISOString() } } : {}),
+  } as Record<string, unknown>;
+  if (input.dueRule === null || input.dueDate) delete next.dueRule;
+  const { error: updateError } = await client.from("tasks").update({
+    metadata: next, updated_at: new Date().toISOString(),
+    ...(input.dueDate ? { due_date: input.dueDate } : {}),
+    ...(input.dueRule ? { due_date: null } : {}),
+    ...(input.description ? { description: input.description.slice(0, 4000) } : {}),
+  }).eq("id", input.taskId).eq("tenant_id", tenantId);
   if (updateError) throw updateError;
-  return { taskId: input.taskId, agent: stepAgent({ owner_role: null, metadata: next }), executionKind: next.executionKind || "INTERNAL", requiresChairman: (next as Record<string, unknown>).requiresChairman || null, dueDate: input.dueDate || null };
+  return { taskId: input.taskId, agent: stepAgent({ owner_role: null, metadata: next }), executionKind: next.executionKind || "INTERNAL", requiresChairman: next.requiresChairman || null, chairmanActs: next.chairmanActs || [], acceptanceCriteria: next.acceptanceCriteria || [], dueRule: next.dueRule || null, description: input.description || null, dueDate: input.dueRule ? null : input.dueDate || null };
 }
 
 /** The planning role written on a step added for an employee (display only; assignedAgent decides). */

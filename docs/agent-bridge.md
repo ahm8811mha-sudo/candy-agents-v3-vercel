@@ -196,3 +196,24 @@ The responsible employee executes a real-world step and closes it with evidence.
 - `POST /api/bridge/projects {"action":"update_step","taskId","requiresChairman":"spend"|"external_send"|"legal_signature"|"none"}` (master) corrects a step's category.
 - `POST /api/bridge/projects {"action":"owner_execution_policy","apply":true}` (master, idempotent; without `apply` a dry run): steps that waited on the Chairman's proof under the old rule go back to their owners (OPEN/IN_PROGRESS, progress capped at 50, due date +3 days, note «التنفيذ على المسؤول — سياسة 5/12»); a category step stays with the Chairman only if its owner already prepared the deliverable. ON_HOLD, WAITING_FUNDING and closed steps are untouched; nothing is marked DONE.
 - The sweep's overdue escalation now pushes the step's owner as well as Sultan, once a day, with the `complete` payload.
+
+### Step detail, progress notes, Riyadh dates and event-based due dates (5/12/2026)
+
+- **Dates are Riyadh days.** Every "today", computed due date, `doneOn`/`receivedOn` check and date in a message uses Asia/Riyadh (`lib/company/riyadhTime.ts`). Messages quote the stored due date.
+- **Progress note** (`POST /api/bridge/agents/<agent>/steps`):
+
+  ```json
+  { "action": "progress", "taskId": "<task id>", "progress": 70, "evidence": { "summary": "what moved (10+ chars)", "links": ["https://…"] } }
+  ```
+
+  The note may come in `output` (40+ chars also saves it as the draft deliverable), `evidence.summary`, `evidence.notes` or `note`. `progress` is applied within 0–95; a TODO step moves to IN_PROGRESS; the step is never closed here (DONE only via `complete`). A `status`, an out-of-range `progress`, a progress on a step waiting on the Chairman, and unknown fields come back in `result.ignored[]` with `statusUnchangedAsRequested`.
+- **Stored evidence in reads:** `evidence` on every step view (bridge and `/api/projects`) projects the stored evidence, including a step prepared for the Chairman (`closedStep: false`).
+- **Step detail (master):** `GET /api/bridge/projects?projectId=<id>&detail=1` returns the project row (request, source, dates, metadata) and each step's description and metadata. Step views also carry `description`, `acceptanceCriteria[]`, `dueRule`, `chairmanActs[]`, `lastProgressNote`, `preparedMessage`.
+- **Master `update_step`** also takes `description`, `acceptanceCriteria[]`, `chairmanActs[]` (e.g. `["spend","external_send","legal_signature"]`) and `dueRule` `{ text, workingDaysAfterReply?, stage?: "awaiting_send_approval"|"awaiting_reply"|"pending_decision", decisionNote? }` (sets the stored due date to null; `null` removes the rule; `dueDate` and `dueRule` are exclusive).
+- **Event-based due date:** with `requiresChairman: "external_send"` the owner's `complete` records the prepared message (`evidence.notes`, else `summary`) and the step waits in the Chairman's «يحتاج إجراء منك» with the message. He approves from his own session (`POST /api/projects/steps/approve-send`, never an agent key); the rule moves to `awaiting_reply` and the stuck queue shows the wait with its age (owner reminded daily from day 3, Sultan from day 7). The owner then records the reply:
+
+  ```json
+  { "action": "external_reply", "taskId": "<task id>", "receivedOn": "YYYY-MM-DD", "summary": "the reply in short", "links": ["…"] }
+  ```
+
+  and the due date becomes the reply date + N working days (Sunday–Thursday). `pending_decision` records the rule while a company decision blocks the first event; the stuck queue shows it.
