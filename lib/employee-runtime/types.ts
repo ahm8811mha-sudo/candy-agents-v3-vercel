@@ -66,7 +66,7 @@ export type WorkOrder = {
   status: WorkOrderStatus;
   executionMode: ExecutionMode;
   requiresApproval: boolean;
-  approvalTier: "T0" | "T1" | "T2" | "T3";
+  approvalTier: "T0" | "T2" | "T3";
   approvalStatus: "NOT_REQUIRED" | "PENDING" | "APPROVED" | "REJECTED";
   idempotencyKey: string;
   acceptanceCriteria: string[];
@@ -123,7 +123,7 @@ export type EmployeeProfile = {
 export type RuntimePolicyDecision = {
   allowed: boolean;
   autonomous: boolean;
-  approvalTier: "T0" | "T1" | "T2" | "T3";
+  approvalTier: "T0" | "T2" | "T3";
   approvalRequired: boolean;
   approverEmployeeId: string;
   reasons: string[];

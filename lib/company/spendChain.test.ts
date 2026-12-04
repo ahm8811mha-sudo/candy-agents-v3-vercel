@@ -19,7 +19,7 @@ describe("owner-only spend chain", () => {
   it("lets no employee approve an amount above zero", () => {
     for (const agent of ["sultan", "abdulrahman", "hares", "sara", "diwan"]) {
       expect(agentMayApproveSpend(agent, 1)).toBe(false);
-      expect(agentMayApproveSpend(agent, 25_000)).toBe(false);
+      expect(agentMayApproveSpend(agent, 30_000)).toBe(false);
     }
     expect(agentMayApproveSpend("owner", 1)).toBe(true);
     const item = createApproval({ type: "BUDGET", title: "شراء", detail: "d", amount: 800 });

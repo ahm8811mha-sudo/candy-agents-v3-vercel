@@ -11,7 +11,7 @@ describe("accountingSystem", () => {
   it("calculates financials correctly", () => {
     const transactions = [
       { type: "income", amount: 15000 },
-      { type: "income", amount: 25000 },
+      { type: "income", amount: 26000 },
       { type: "expense", amount: 5000 },
       { type: "expense", amount: 10000 },
     ];
@@ -23,9 +23,9 @@ describe("accountingSystem", () => {
       .filter((t) => t.type === "expense")
       .reduce((sum, t) => sum + t.amount, 0);
 
-    expect(income).toBe(40000);
+    expect(income).toBe(41000);
     expect(expenses).toBe(15000);
-    expect(income - expenses).toBe(25000);
+    expect(income - expenses).toBe(26000);
   });
 
   it("handles empty transactions", () => {

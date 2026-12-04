@@ -8,7 +8,7 @@
 
 import { getAgent } from "./agents";
 
-export type ApprovalTier = "T0" | "T1" | "T2" | "T3";
+export type ApprovalTier = "T0" | "T2" | "T3";
 export type ServerApprovalRole = "OWNER" | "ADMIN" | "CEO" | "STAFF";
 
 export type TierRule = {
@@ -67,11 +67,11 @@ export function effectiveTier(amountSAR: number, riskLevel?: string): TierRule {
   const normalizedRisk = String(riskLevel || "LOW").toUpperCase();
   if (!["HIGH", "CRITICAL"].includes(normalizedRisk)) return financialTier;
   const ownerTier = AUTHORITY_MATRIX.find((rule) => rule.tier === "T2")!;
-  return ["T0", "T1"].includes(financialTier.tier) ? ownerTier : financialTier;
+  return financialTier.tier === "T0" ? ownerTier : financialTier;
 }
 
 /**
- * The sign-off tier. A stored T0 or T1 label cannot keep a positive amount
+ * The sign-off tier. A stored T0 label cannot keep a positive amount
  * inside an employee band. Zero-amount work stays operational unless a prior
  * high-risk escalation already stored T2 or T3.
  */
