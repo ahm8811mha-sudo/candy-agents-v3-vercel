@@ -128,6 +128,20 @@ describe("restore target guard", () => {
     expect(stderr).not.toContain("postgresql://");
   });
 
+  it("requires the exact restore project identity in the connection URL", () => {
+    const wrong = `https://${APPROVED_RESTORE_PROJECT_REF}.example.com`;
+    expect(() => assertRestoreTargetIsolated({
+      productionUrl: productionUrl(),
+      restoreUrl: `postgresql://postgres:${APPROVED_RESTORE_PROJECT_REF}@${new URL(wrong).hostname}:5432/postgres`,
+    })).toThrow(/approved isolated restore project/);
+  });
+
+  it("accepts the approved session pooler identity and rejects connection overrides", () => {
+    const pooled = restoreUrl("aws-0-eu-west-1.pooler.supabase.com", `postgres.${APPROVED_RESTORE_PROJECT_REF}`);
+    expect(() => assertRestoreTargetIsolated({ productionUrl: productionUrl(), restoreUrl: `${pooled}?sslmode=require` })).not.toThrow();
+    expect(() => assertRestoreTargetIsolated({ productionUrl: productionUrl(), restoreUrl: `${pooled}?port=6543` })).toThrow(/approved isolated restore project/);
+  });
+
   it("rejects an unparseable URL without echoing it", () => {
     try {
       assertRestoreTargetIsolated({
