@@ -83,7 +83,15 @@ export function assertRestoreTargetIsolated(input: {
     );
   }
 
-  if (!input.restoreUrl.toLowerCase().includes(approved)) {
+  const directRestore = restoreHost === `db.${approved}.supabase.co`;
+  const pooledRestore =
+    /^[a-z0-9-]+\.pooler\.supabase\.com$/.test(restoreHost) &&
+    decodeURIComponent(restore.username).toLowerCase() === `postgres.${approved}`;
+  // Do not let a password, query parameter, or database name "prove" the target.
+  // libpq allows connection routing to be overridden by URI query parameters.
+  const validOptions = [...restore.searchParams.keys()].every((key) => key === "sslmode");
+  const validDatabase = (!restore.port || restore.port === "5432") && restore.pathname === "/postgres";
+  if (!PROJECT_REF.test(approved) || (!directRestore && !pooledRestore) || !validOptions || !validDatabase) {
     throw new RestoreTargetRejected(
       "Restore aborted: RESTORE_DB_URL is not the approved isolated restore project."
     );
