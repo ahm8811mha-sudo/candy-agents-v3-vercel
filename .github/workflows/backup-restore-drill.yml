@@ -3,13 +3,13 @@ name: Backup Restore Drill
 # Takes a logical dump of production and restores it into the isolated
 # project jejdisbbtgkmpkredxtv, then runs scripts/verify-restore.mjs.
 # The dump is deleted at the end of the job and is never uploaded.
-# Connection strings are not printed.
+# Connection strings are not printed. Verification evidence is stored only in Actions.
 
 on:
   workflow_dispatch:
     inputs:
       backup_reference:
-        description: Identifier recorded on the backup_verification_runs row
+        description: Identifier recorded in the verification artifact
         required: true
         type: string
       restore_target:
@@ -28,16 +28,17 @@ jobs:
     env:
       RESTORE_SUPABASE_URL: ${{ secrets.RESTORE_SUPABASE_URL }}
       RESTORE_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.RESTORE_SUPABASE_SERVICE_ROLE_KEY }}
-      PRODUCTION_SUPABASE_URL: ${{ secrets.PRODUCTION_SUPABASE_URL }}
-      PRODUCTION_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.PRODUCTION_SUPABASE_SERVICE_ROLE_KEY }}
       PRODUCTION_DB_URL: ${{ secrets.PRODUCTION_DB_URL }}
       RESTORE_DB_URL: ${{ secrets.RESTORE_DB_URL }}
       BACKUP_REFERENCE: ${{ inputs.backup_reference }}
       RESTORE_TARGET: ${{ inputs.restore_target }}
       APPROVED_RESTORE_PROJECT_REF: jejdisbbtgkmpkredxtv
-      DUMP_PATH: ${{ runner.temp }}/orvanta-production.dump
 
     steps:
+      - name: Set the temporary dump path
+        shell: bash
+        run: printf 'DUMP_PATH=%s/orvanta-production.dump\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
@@ -112,7 +113,7 @@ jobs:
         run: |
           set -euo pipefail
           node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON lib/ops/restoreTargetGuard.ts
-          if ! pg_restore --no-owner --clean --if-exists --dbname "$RESTORE_DB_URL" "$DUMP_PATH" 2>"$RUNNER_TEMP/pgrestore.err"; then
+          if ! pg_restore --no-owner --clean --if-exists --single-transaction --dbname "$RESTORE_DB_URL" "$DUMP_PATH" 2>"$RUNNER_TEMP/pgrestore.err"; then
             echo "::error::pg_restore failed. Details were withheld so a connection string cannot leak."
             rm -f "$RUNNER_TEMP/pgrestore.err"
             exit 1
@@ -123,14 +124,16 @@ jobs:
         run: npm ci
 
       - name: Verify restored core data and record evidence
+        shell: bash
         run: node scripts/verify-restore.mjs | tee restore-verification.json
 
       - name: Delete the production dump
         if: always()
         shell: bash
         run: |
-          rm -f "$DUMP_PATH" "$RUNNER_TEMP/pgdump.err" "$RUNNER_TEMP/pgrestore.err" "$RUNNER_TEMP/psql.err" "$RUNNER_TEMP/server-version.txt"
-          if [ -e "$DUMP_PATH" ]; then
+          dump_path="${DUMP_PATH:-$RUNNER_TEMP/orvanta-production.dump}"
+          rm -f "$dump_path" "$RUNNER_TEMP/pgdump.err" "$RUNNER_TEMP/pgrestore.err" "$RUNNER_TEMP/psql.err" "$RUNNER_TEMP/server-version.txt"
+          if [ -e "$dump_path" ]; then
             echo "::error::The production dump is still on disk."
             exit 1
           fi
