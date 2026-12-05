@@ -16,7 +16,8 @@ test("work desk renders the actual fixture counts and fits desktop and phone", a
     blockers: [{ id: "fixture-task", title: "اعتماد عرض المورد للتجربة", status: "WAITING_FUNDING", project_id: "fixture-project" }],
   } }));
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "الشركة، بوضوح." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "مكتبي", exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "اختصارات المكتب" }).getByRole("link", { name: "لوحة العمليات" })).toHaveAttribute("href", "/office");
   await expect(page.getByRole("heading", { name: "اختبار قناة توزيع جديدة" })).toBeVisible();
   await expect(page.getByRole("link", { name: "فتح ملف القرار" })).toHaveAttribute("href", "/inbox?decision=fixture-approval");
   await expect(page.getByText("اعتماد عرض المورد للتجربة")).toBeVisible();

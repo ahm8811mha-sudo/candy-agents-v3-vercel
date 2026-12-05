@@ -23,6 +23,7 @@ test("anonymous visitors see the public home, and the trusted owner device unloc
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("heading", { name: "أورفانتا", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "الخصوصية" })).toBeVisible();
+  await expect(page.locator(".orvanta-workbench-shell")).toHaveCount(0);
 
   await page.goto("/status");
   await expect(page).toHaveURL(/\/login/);
@@ -37,7 +38,7 @@ test("anonymous visitors see the public home, and the trusted owner device unloc
 
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "الشركة، بوضوح." })
+    page.getByRole("heading", { name: "مكتبي", exact: true, level: 1 })
   ).toBeVisible();
 
   await page.goto("/status");
