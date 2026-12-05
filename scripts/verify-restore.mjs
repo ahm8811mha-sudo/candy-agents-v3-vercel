@@ -3,8 +3,6 @@ import { createClient } from "@supabase/supabase-js";
 const required = [
   "RESTORE_SUPABASE_URL",
   "RESTORE_SUPABASE_SERVICE_ROLE_KEY",
-  "PRODUCTION_SUPABASE_URL",
-  "PRODUCTION_SUPABASE_SERVICE_ROLE_KEY",
   "BACKUP_REFERENCE",
   "RESTORE_TARGET",
 ];
@@ -15,17 +13,20 @@ if (missing.length) {
   process.exit(2);
 }
 
+const target = process.env.RESTORE_TARGET;
+const restoreApi = URL.canParse(process.env.RESTORE_SUPABASE_URL)
+  ? new URL(process.env.RESTORE_SUPABASE_URL)
+  : null;
+if (!/^[a-z0-9]{20}$/.test(target) || restoreApi?.href !== `https://${target}.supabase.co/`) {
+  console.error("Restore verification aborted: RESTORE_SUPABASE_URL is not the approved restore project.");
+  process.exit(2);
+}
+
 const restored = createClient(
   process.env.RESTORE_SUPABASE_URL,
   process.env.RESTORE_SUPABASE_SERVICE_ROLE_KEY,
   { auth: { persistSession: false, autoRefreshToken: false } }
 );
-const production = createClient(
-  process.env.PRODUCTION_SUPABASE_URL,
-  process.env.PRODUCTION_SUPABASE_SERVICE_ROLE_KEY,
-  { auth: { persistSession: false, autoRefreshToken: false } }
-);
-
 const coreTables = [
   "decisions",
   "approvals",
@@ -88,12 +89,6 @@ const record = {
   error_message: failure,
   performed_by: process.env.GITHUB_ACTOR || "restore-verification-workflow",
 };
-
-const { error: recordError } = await production.from("backup_verification_runs").insert(record);
-if (recordError) {
-  console.error(`Failed to store restore evidence: ${recordError.message}`);
-  process.exit(3);
-}
 
 console.log(JSON.stringify(record, null, 2));
 if (status !== "SUCCEEDED") process.exit(1);
