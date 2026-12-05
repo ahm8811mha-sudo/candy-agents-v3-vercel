@@ -1,0 +1,184 @@
+/* The existing signed-in shell owns this scope. The public site and the
+ * login screen do not render this wrapper. Color, logo and type stay native. */
+.orvanta-workbench-shell { --work-nav: 218px; }
+.orvanta-workbench-shell.executive-shell .shell-sidebar {
+  width: var(--work-nav);
+  padding: 16px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.orvanta-workbench-shell.executive-shell .shell-main { margin-inline-start: var(--work-nav); margin-inline-end: 0; }
+.orvanta-workbench-shell .executive-brand { gap: 8px; padding: 4px 8px 14px; }
+.orvanta-workbench-shell .executive-brand strong { font-size: 18px; }
+.orvanta-workbench-shell .executive-brand small { margin-top: 0; font-size: 11px; }
+.orvanta-workbench-shell .sidebar-company { padding: 8px; gap: 1px; margin-bottom: 8px; }
+.orvanta-workbench-shell .executive-sidebar .shell-link { min-height: 39px; padding: 7px 8px; margin-block: 2px; font-size: .81rem; }
+.orvanta-workbench-shell .ov-nav-group { margin-top: 12px; padding-top: 8px; }
+.orvanta-workbench-shell .ov-nav-group a { min-height: 36px; padding: 5px 8px; }
+.orvanta-workbench-shell .sidebar-note { padding-block-start: 15px; }
+.orvanta-workbench-shell.executive-shell .shell-topbar { height: 55px; min-height: 55px; padding-inline: clamp(12px, 2.7vw, 32px); background: var(--panel); }
+.orvanta-workbench-shell .shell-topbar__identity, .orvanta-workbench-shell .topbar-company { gap: 8px; }
+.orvanta-workbench-shell .shell-topbar__title { font-size: .75rem; }
+
+.orvanta-workbench-shell .ov-workbench.workspace { padding: 16px clamp(12px, 2.5vw, 32px) 36px; max-width: 1380px; }
+.orvanta-workbench-shell .ov-workbench .workspace-heading { margin-bottom: 12px; gap: 10px; align-items: center; }
+.orvanta-workbench-shell .ov-workbench .workspace-heading h1 { font-size: clamp(1.3rem, 2vw, 1.7rem); line-height: 1.42; font-weight: 650; margin: 0; }
+.orvanta-workbench-shell .ov-workbench .workspace-intro { margin: 3px 0 0; font-size: .78rem; }
+.orvanta-workbench-shell .ov-workbench .workspace-dateline { padding-block: 2px; margin: 12px 0 8px; }
+.orvanta-workbench-shell .ov-workbench .workspace-dateline .text-action { min-height: 36px; }
+.orvanta-workbench-shell .ov-work-shortcuts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; }
+.orvanta-workbench-shell .ov-work-shortcuts a {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: .76rem;
+  font-weight: 650;
+  line-height: 1.45;
+}
+.orvanta-workbench-shell .ov-work-shortcuts a:hover { border-color: var(--primary); background: var(--panel-2); }
+.orvanta-workbench-shell .ov-work-shortcuts svg { color: var(--primary); flex-shrink: 0; }
+.orvanta-workbench-shell .ov-work-shortcuts svg:last-child { opacity: .7; }
+
+.orvanta-workbench-shell .ov-workbench .workspace-columns {
+  grid-template-columns: minmax(0, 1.55fr) minmax(262px, 1fr);
+  align-items: start;
+  gap: 12px;
+  margin-top: 10px;
+}
+.orvanta-workbench-shell .ov-workbench :is(.workspace-primary,.workspace-secondary) { display: grid; align-content: start; min-width: 0; padding: 0; border: 0; gap: 12px; }
+.orvanta-workbench-shell .ov-workbench .workspace-primary > .ov-section,
+.orvanta-workbench-shell .ov-workbench .workspace-section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 13px; margin: 0; min-width: 0; }
+.orvanta-workbench-shell .ov-workbench .ov-desk { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.orvanta-workbench-shell .ov-workbench .ov-grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.orvanta-workbench-shell .ov-workbench .chairman-order { margin: 0; border-radius: 8px; padding: 12px; gap: 8px; }
+.orvanta-workbench-shell .ov-workbench .chairman-order h2 { font-size: .98rem; font-weight: 650; }
+.orvanta-workbench-shell .ov-workbench .chairman-order textarea.input { min-height: 82px; }
+.orvanta-workbench-shell .ov-workbench .chairman-order .primary-btn { min-height: 42px; }
+.orvanta-workbench-shell .ov-work-command, .orvanta-workbench-shell #office-title { scroll-margin-top: 76px; }
+.orvanta-workbench-shell .ov-workbench .priority-dossier { padding: 12px 13px; border: 1px solid var(--line); border-inline-start: 3px solid var(--primary); border-radius: 8px; background: var(--panel-2); }
+.orvanta-workbench-shell .ov-workbench .priority-dossier h2 { font-size: 1rem; margin: 6px 0 4px; font-weight: 650; }
+.orvanta-workbench-shell .ov-workbench .priority-dossier p { margin-bottom: 10px; }
+.orvanta-workbench-shell .ov-workbench .dossier-amount { padding-block: 6px; }
+.orvanta-workbench-shell .ov-workbench .dossier-amount strong { font-size: 1rem; }
+.orvanta-workbench-shell .ov-workbench .section-title { margin-bottom: 6px; }
+.orvanta-workbench-shell .ov-workbench .work-register-row { padding-block: 8px; }
+.orvanta-workbench-shell .ov-workbench .project-brief { padding-block: 8px; }
+.orvanta-workbench-shell .ov-workbench .workspace-footer { margin-top: 12px; }
+.orvanta-workbench-shell .ov-page { padding-top: 18px; }
+.orvanta-workbench-shell .ov-head { margin-bottom: 12px; align-items: center; }
+.orvanta-workbench-shell .ov-head h1 { font-size: clamp(1.25rem, 2.2vw, 1.55rem); font-weight: 650; }
+.orvanta-workbench-shell .ov-room { min-width: 0; }
+
+@media (max-width: 1150px) {
+  .orvanta-workbench-shell { --work-nav: 198px; }
+}
+@media (max-width: 960px) {
+  .orvanta-workbench-shell.executive-shell .shell-sidebar { width: min(280px, 88vw); }
+  .orvanta-workbench-shell.executive-shell .shell-main { margin-inline: 0; }
+  .orvanta-workbench-shell .ov-workbench.workspace { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+  .orvanta-workbench-shell .mobile-work-nav a[aria-current="page"] { background: var(--panel-2); border-radius: 6px; }
+}
+@media (max-width: 720px) {
+  .orvanta-workbench-shell .ov-work-shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .orvanta-workbench-shell .ov-workbench .workspace-heading { display: flex; flex-wrap: wrap; }
+  .orvanta-workbench-shell .ov-workbench .workspace-columns { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 420px) {
+  .orvanta-workbench-shell .ov-workbench .ov-grid2 { grid-template-columns: minmax(0, 1fr); }
+  .orvanta-workbench-shell .ov-workbench .workspace-heading > .primary-btn { font-size: .75rem; padding-inline: 8px; }
+}
+/* One density scale for the signed-in application, not just the home board.
+ * Views retain their own controls, responsive layouts and status colors. */
+.orvanta-workbench-shell {
+  --work-gutter: clamp(12px, 2.5vw, 32px);
+  --work-title: clamp(1.25rem, 2.15vw, 1.65rem);
+  --work-radius: 8px;
+  --work-gap: 12px;
+}
+.orvanta-workbench-shell .executive-brand .orvanta-lockup--mark {
+  background: #f4f1eb;
+  border: 1px solid #e1e7e3;
+  border-radius: var(--work-radius);
+}
+.orvanta-workbench-shell .shell-topbar__identity { min-width: 0; }
+.orvanta-workbench-shell .topbar-company { flex: none; }
+.orvanta-workbench-shell .shell-topbar__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.orvanta-workbench-shell .shell-content > :is(.workspace,.page-wrap,.ov-page,.company-app,.apple-dashboard) {
+  max-width: 1380px;
+  min-width: 0;
+  padding-inline: var(--work-gutter);
+  padding-top: 16px;
+}
+.orvanta-workbench-shell .shell-content :is(.page-head,.workspace-heading,.ov-head,.department-hero,.apple-header) {
+  margin-block-end: 12px;
+}
+.orvanta-workbench-shell .shell-content :is(.page-head,.workspace-heading,.ov-head,.department-hero,.apple-header,.request-copy) h1 {
+  margin: 0;
+  font-size: var(--work-title);
+  line-height: 1.4;
+  letter-spacing: 0;
+  font-weight: 650;
+  text-shadow: none;
+  overflow-wrap: anywhere;
+}
+.orvanta-workbench-shell .shell-content :is(.page-sub,.workspace-intro,.ov-head p,.department-hero p,.apple-header p,.request-copy p) {
+  font-size: .8rem;
+  line-height: 1.7;
+  margin-block-start: 3px;
+}
+.orvanta-workbench-shell .shell-content :is(.page-facts,.department-hero-actions) { margin-block-start: 8px; }
+.orvanta-workbench-shell .shell-content :is(.workspace-section,.ov-section,.bento-card,.ops-card,.request-panel,.delivery-panel,.report-card,.department-command-card,.department-decision-card) {
+  min-width: 0;
+  border-radius: var(--work-radius);
+  box-shadow: none;
+}
+.orvanta-workbench-shell .shell-content :is(.ov-section,.bento-card,.request-panel,.delivery-panel,.department-command-card,.department-decision-card) {
+  padding: clamp(12px, 1.45vw, 18px);
+}
+.orvanta-workbench-shell .shell-content :is(.ov-section,.workspace-section) > h2 {
+  font-size: .97rem;
+  line-height: 1.5;
+  margin-block-end: 8px;
+}
+.orvanta-workbench-shell .shell-content :is(.ov-grid2,.bento-grid,.department-workbench,.department-board,.ops-workbench,.ops-board,.report-stack) {
+  gap: var(--work-gap);
+}
+.orvanta-workbench-shell .shell-content :is(.command-list,.ov-drill-list,.decide-queue,.idea-register) {
+  border-radius: var(--work-radius);
+}
+.orvanta-workbench-shell .shell-content :is(.ov-list,.bento-list) :is(.ov-drill-item,.bento-list__row),
+.orvanta-workbench-shell .shell-content :is(.department-row,.task-row,.decide-row,.status-row) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.orvanta-workbench-shell .shell-content :is(.ov-list,.bento-list) :is(.ov-drill-item,.bento-list__row) {
+  padding-block: 8px;
+}
+.orvanta-workbench-shell .shell-content :is(.decide-detail__title,.decide-row__top strong,.idea-dossier > h2) {
+  font-size: clamp(.98rem, 1.65vw, 1.25rem);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.orvanta-workbench-shell .shell-content :is(.section-tabs,.decide-toolbar,.decide-summary,.register-filters) { margin-block-end: 10px; }
+.orvanta-workbench-shell .shell-content .decide-summary > div { padding: 8px 12px; }
+.orvanta-workbench-shell .shell-content .decide-summary b { font-size: 1.3rem; }
+.orvanta-workbench-shell .shell-content :is(.primary-btn,.secondary-btn,.ov-btn,.section-tabs > button,.section-tabs > a) { border-radius: 7px; }
+.orvanta-workbench-shell .shell-content :is(.primary-btn,.secondary-btn,.ov-btn):focus-visible { outline-offset: 2px; }
+.orvanta-workbench-shell .shell-content :is(.company-app,.apple-dashboard) { gap: var(--work-gap); }
+
+@media (max-width: 960px) {
+  .orvanta-workbench-shell .shell-content { padding-block-end: calc(70px + env(safe-area-inset-bottom)); }
+  .orvanta-workbench-shell .shell-content > :is(.workspace,.page-wrap,.ov-page,.company-app,.apple-dashboard) { padding-block-end: 14px; }
+}
+@media (max-width: 520px) {
+  .orvanta-workbench-shell .shell-content :is(.page-head,.workspace-heading,.ov-head) { gap: 8px; }
+  .orvanta-workbench-shell .shell-content :is(.page-head,.workspace-heading,.ov-head) :is(.primary-btn,.secondary-btn,.ov-btn) { min-height: 42px; }
+}

@@ -87,6 +87,13 @@ export default function OfficeDashboard() {
       </div>
       {!data.history.baselineDate ? <p className={styles.note}>المقارنة الأسبوعية تظهر بعد تراكم سبعة أيام من اللقطات اليومية.</p> : <p className={styles.note}>المقارنة مع لقطة {when(data.history.baselineDate)}.</p>}
 
+      <nav className={styles.shortcuts} aria-label="أقسام لوحة العمليات">
+        <a href="#office-action">يحتاج إجراء منك</a>
+        <a href="#office-stuck">طابور المتعثر</a>
+        <a href="#office-projects">المشاريع وخطواتها</a>
+        <a href="#office-title">غرف المكتب الحي</a>
+      </nav>
+      <div className={styles.queues}>
       {/* 2. Needs action */}
       <section id="office-action" className={styles.panel} aria-labelledby="ops-action">
         <header className={styles.panelHead}><h2 id="ops-action">يحتاج إجراء منك</h2><span className={styles.count}>{num.format(data.needsAction.length)}</span></header>
@@ -110,6 +117,8 @@ export default function OfficeDashboard() {
           <div className={styles.rowLinks}><Link className={styles.link} href={s.href}>{s.hrefLabel}</Link></div>
         </li>)}</ul> : <p className={styles.empty}>لا شيء متعثر.</p>}
       </section>
+
+      </div>
 
       {/* 5. Drill-down */}
       <section id="office-projects" className={styles.panel} aria-labelledby="ops-projects">

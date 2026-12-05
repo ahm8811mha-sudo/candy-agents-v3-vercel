@@ -51,3 +51,13 @@ a.card:focus-visible, .cta:focus-visible, .link:focus-visible, .btn:focus-visibl
   .board { padding: 22px; }
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* Shared private records: same rhythm as the rest of the signed-in workbench. */
+.board { background: transparent; border-radius: 0; padding: 16px clamp(12px, 2.5vw, 32px); margin-block-end: 10px; max-width: 1380px; gap: 10px; }
+.title { font-size: clamp(1.25rem, 2.15vw, 1.65rem); font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; }
+.panel, .approve { min-width: 0; border-radius: 8px; padding: 12px; }
+.panel h2 { font-size: .97rem; font-weight: 650; }
+.card, .entry { border-radius: 7px; padding-block: 8px; background: #f8f8f4; }
+.cardTitle { font-size: .91rem; font-weight: 650; }
+a.card:hover { background: #e9f0ed; color: var(--ink); }
+.badge { color: var(--ink); background: color-mix(in srgb, var(--tone, var(--muted)) 18%, #fff); }
+.cta, .btn, .approve textarea { border-radius: 7px; }
