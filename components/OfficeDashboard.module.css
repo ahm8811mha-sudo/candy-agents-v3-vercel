@@ -65,3 +65,40 @@
 @media (min-width: 1100px) {
   .kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
+
+/* Compact office-only view. Existing tone and status semantics are unchanged. */
+.board { background: transparent; border-radius: 0; gap: 10px; padding: 18px 18px 8px; max-width: 1380px; }
+.board .title { font-size: clamp(1.2rem, 2vw, 1.5rem); line-height: 1.4; font-weight: 650; }
+.sub, .legend { line-height: 1.65; }
+.btn, .cta { border-radius: 7px; }
+.shortcuts { display: flex; flex-wrap: wrap; gap: 4px 14px; border-block: 1px solid var(--line); padding: 3px 0; }
+.shortcuts a { color: var(--lagoon); font-size: 12.5px; font-weight: 650; display: inline-flex; align-items: center; min-height: 40px; }
+.shortcuts a:hover { text-decoration: underline; }
+.queues { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+.panel { min-width: 0; border-radius: 9px; padding: 0; gap: 0; scroll-margin-top: 76px; }
+.panelHead { padding: 10px 12px; background: #f9f8f4; border-radius: 8px 8px 0 0; border-bottom: 1px solid var(--line); }
+.panelHead h2 { font-size: .91rem; font-weight: 650; }
+.kpis { gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.kpi { min-width: 0; min-height: 72px; padding: 7px 10px; border-radius: 7px; border-top-width: 2px; overflow-wrap: anywhere; }
+.kpi:hover { background: #f8fbfa; border-color: var(--lagoon); }
+.kpiValue { font-size: 1.23rem; font-variant-numeric: tabular-nums; }
+.note { margin: 0; }
+.list { gap: 0; }
+.row, .project { min-width: 0; border-radius: 0; padding: 8px 12px; background: #fff; border-inline-start-width: 3px; }
+.row + .row, .project + .project { border-top: 1px solid var(--line); }
+.row:nth-child(even), .project:nth-child(even) { background: #fafaf7; }
+.row:last-child, .project:last-child { border-end-start-radius: 8px; border-end-end-radius: 8px; }
+.rowMain > strong { color: var(--ink); font-size: .9rem; font-weight: 650; }
+.rowLinks { gap: 6px 10px; }
+.rowLinks .link { display: inline-flex; align-items: center; min-height: 36px; }
+.project { padding: 0; }
+.project summary { padding: 9px 12px; }
+.project summary:hover { background: #e9f0ed; }
+.empty { padding: 12px; }
+.badge { color: #22282b; background: color-mix(in srgb, var(--tone) 20%, #fff); }
+@media (min-width: 650px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1130px) {
+  .kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .queues { grid-template-columns: minmax(0, 1.09fr) minmax(0, 1fr); }
+}
+@media (max-width: 520px) { .board { padding-inline: 12px; } .shortcuts { column-gap: 11px; } }

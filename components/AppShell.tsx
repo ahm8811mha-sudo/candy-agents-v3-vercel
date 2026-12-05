@@ -7,6 +7,7 @@ import { LayoutDashboard, Building2, ScrollText, Users, Archive, Menu, X, ArrowU
 import OrvantaLogo from "./OrvantaLogo";
 import CommandPalette from "./CommandPalette";
 import SessionControl from "./SessionControl";
+import "./WorkBench.css";
 
 /** Six screens. Everything else is a tool reached from a department room. */
 const primary = [
@@ -64,7 +65,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
   if (authPage) return <>{children}</>;
   const current = primary.find((item) => item.href === "/" ? pathname === "/" : pathname.startsWith(item.href));
   const title = current?.label || pageNames.find(([href]) => pathname === href || pathname.startsWith(`${href}/`))?.[1] || "أدوات الشركة";
-  return <div className="shell-root executive-shell">
+  return <div className="shell-root executive-shell orvanta-workbench-shell">
     <a className="skip-link" href="#main-content">تجاوز إلى المحتوى</a>
     {open ? <button className="executive-backdrop" aria-label="إغلاق قائمة التنقل" onClick={() => setOpen(false)} /> : null}
     <aside ref={panel} className={"shell-sidebar executive-sidebar " + (open ? "open" : "")} aria-label="التنقل الرئيسي">
