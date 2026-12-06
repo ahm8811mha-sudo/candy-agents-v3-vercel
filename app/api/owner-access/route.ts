@@ -3,9 +3,11 @@ import { getSupabaseAdmin } from "@/lib/supabase";
 import {
   OWNER_ACCESS_COOKIE,
   OWNER_ACCESS_MAX_AGE_SECONDS,
-  issueOwnerAccessToken,
+  issueOwnerAccessSession,
+  readOwnerAccessSession,
   sha256Hex,
 } from "@/lib/security/personalAccess";
+import { deviceFingerprint } from "@/lib/security/ownerSessionAudit";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -18,8 +20,9 @@ function secureCookie() {
   return process.env.NODE_ENV === "production" && process.env.ORVANTA_COOKIE_SECURE !== "false";
 }
 
+/** The owner link code is ORVANTA_OWNER_ACCESS_KEY alone; API_SECRET_KEY (a system key) is never accepted as it. */
 function configuredOwnerCode() {
-  return process.env.ORVANTA_OWNER_ACCESS_KEY || process.env.API_SECRET_KEY || "";
+  return process.env.ORVANTA_OWNER_ACCESS_KEY || "";
 }
 
 function clientIp(req: NextRequest) {
@@ -124,8 +127,25 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "رمز الوصول غير صحيح." }, { status: 401 });
   }
 
+  const session = await issueOwnerAccessSession();
+  // Every issuance is logged (time, IP, user-agent hash, device fingerprint) and flagged against what was
+  // seen before. With a database configured, no cookie is issued unless it was logged.
+  const supabase = getSupabaseAdmin();
+  if (supabase) {
+    const { error } = await supabase.rpc("orvanta_log_owner_cookie_issuance", {
+      p_sid: session.sid,
+      p_expires_at: new Date(session.exp * 1000).toISOString(),
+      p_ip: clientIp(req),
+      p_user_agent: req.headers.get("user-agent") || "",
+      p_device_fingerprint: await deviceFingerprint(req.headers),
+    });
+    if (error) {
+      return NextResponse.json({ ok: false, error: "تعذر تسجيل الجلسة. أعد المحاولة بعد قليل." }, { status: 503 });
+    }
+  }
+
   const response = NextResponse.json({ ok: true, authenticated: true, personalMode: true });
-  response.cookies.set(OWNER_ACCESS_COOKIE, await issueOwnerAccessToken(), {
+  response.cookies.set(OWNER_ACCESS_COOKIE, session.token, {
     httpOnly: true,
     secure: secureCookie(),
     sameSite: "lax",
@@ -135,7 +155,12 @@ export async function POST(req: NextRequest) {
   return response;
 }
 
-export async function DELETE() {
+export async function DELETE(req: NextRequest) {
+  // Signing out also revokes this session id on the server, so a copy of the cookie stops working.
+  const session = await readOwnerAccessSession(req.cookies.get(OWNER_ACCESS_COOKIE)?.value);
+  if (session?.sid) {
+    await getSupabaseAdmin()?.rpc("orvanta_revoke_owner_sessions", { p_sid: session.sid, p_reason: "signed out" });
+  }
   const response = NextResponse.json({ ok: true });
   clearAccess(response);
   return response;

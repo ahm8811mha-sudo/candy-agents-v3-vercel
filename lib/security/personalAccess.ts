@@ -10,6 +10,8 @@ type OwnerAccessPayload = {
   sub: typeof OWNER_ACCESS_SUBJECT;
   exp: number;
   ver: typeof OWNER_ACCESS_VERSION;
+  /** Issued-at (seconds). Cookies issued before this claim derive it from exp minus the old 365-day lifetime. */
+  iat?: number;
   /** Display name carried by the signed session (set at login). */
   nm?: string;
   /** Random id of this login, so two sessions never share one. */
@@ -17,6 +19,8 @@ type OwnerAccessPayload = {
 };
 
 /** The name the owner signs in as; read once at login and then carried by the signed cookie. */
+export type OwnerAccessSession = { name: string | null; sid: string | null; iat: number; exp: number };
+
 export function ownerLoginName() {
   return process.env.ORVANTA_OWNER_NAME?.trim() || "أحمد ناصر الأحمد";
 }
@@ -90,21 +94,30 @@ function constantTimeEqual(left: string, right: string) {
   return mismatch === 0;
 }
 
-export async function issueOwnerAccessToken(now = Date.now(), identity: { name?: string } = {}) {
+/** Lifetime of a cookie issued before the 30-day rule; used only to derive the issue time of such a cookie. */
+export const LEGACY_OWNER_ACCESS_MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
+
+export async function issueOwnerAccessSession(now = Date.now(), identity: { name?: string } = {}) {
   const sid = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const iat = Math.floor(now / 1000);
   const payload: OwnerAccessPayload = {
     sub: OWNER_ACCESS_SUBJECT,
-    exp: Math.floor(now / 1000) + OWNER_ACCESS_MAX_AGE_SECONDS,
+    iat,
+    exp: iat + OWNER_ACCESS_MAX_AGE_SECONDS,
     ver: OWNER_ACCESS_VERSION,
     nm: (identity.name || ownerLoginName()).slice(0, 80),
     sid,
   };
   const encoded = encodeBase64Url(JSON.stringify(payload));
-  return `${encoded}.${await hmac(encoded)}`;
+  return { token: `${encoded}.${await hmac(encoded)}`, sid, iat, exp: payload.exp };
+}
+
+export async function issueOwnerAccessToken(now = Date.now(), identity: { name?: string } = {}) {
+  return (await issueOwnerAccessSession(now, identity)).token;
 }
 
 /** The verified session behind a cookie, or null. Cookies issued before the name claim existed still verify. */
-export async function readOwnerAccessSession(token: string | null | undefined, now = Date.now()): Promise<{ name: string | null; sid: string | null } | null> {
+export async function readOwnerAccessSession(token: string | null | undefined, now = Date.now()): Promise<OwnerAccessSession | null> {
   if (!token || !isOwnerAccessConfigured()) return null;
   const [encoded, signature, extra] = token.split(".");
   if (!encoded || !signature || extra) return null;
@@ -119,9 +132,13 @@ export async function readOwnerAccessSession(token: string | null | undefined, n
       && typeof payload.exp === "number"
       && payload.exp > Math.floor(now / 1000);
     if (!valid) return null;
+    const exp = payload.exp as number;
+    const iat = typeof payload.iat === "number" ? payload.iat : exp - LEGACY_OWNER_ACCESS_MAX_AGE_SECONDS;
     return {
       name: typeof payload.nm === "string" && payload.nm.trim() ? payload.nm.trim().slice(0, 80) : null,
       sid: typeof payload.sid === "string" && payload.sid ? payload.sid : null,
+      iat,
+      exp,
     };
   } catch {
     return null;
