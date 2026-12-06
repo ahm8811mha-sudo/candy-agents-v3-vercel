@@ -83,9 +83,10 @@ create table if not exists public.workflow_instances (
 );
 
 -- financial_transactions as production has it: schema.sql plus the tenant column.
+create table if not exists public.opportunities (id text primary key);
 create table if not exists public.financial_transactions (
   id text primary key,
-  opportunity_id text,
+  opportunity_id text references public.opportunities(id) on delete set null,
   type text not null,
   amount numeric not null check (amount >= 0),
   description text not null,
