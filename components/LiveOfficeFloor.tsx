@@ -31,7 +31,7 @@ export const OFFICE_ROOMS: Array<{ key: string; label: string; seats: string[]; 
   { key: "board", label: "مكتب رئيس مجلس الإدارة", seats: ["owner"], tone: "board", note: "القرار والصرف لرئيس المجلس وحده." },
   { key: "governance", label: "المخاطر والحوكمة (مستقل)", seats: ["hares"], tone: "governance", note: "يرفع لرئيس المجلس مباشرة." },
   { key: "meeting", label: "قاعة الاجتماعات", seats: [] },
-  { key: "executive", label: "الإدارة التنفيذية", seats: ["sultan", "diwan", "rased"], wide: true },
+  { key: "executive", label: "الإدارة التنفيذية", seats: ["sultan", "diwan", "rased", "it"], wide: true },
   { key: "finance", label: "قطاع المالية", seats: ["abdulrahman", "ameen"], wide: true },
   { key: "operations", label: "قطاع العمليات والإمداد", seats: ["fahad", "khalid"] },
   { key: "revenue", label: "قطاع الإيرادات", seats: ["sara", "noura"] },

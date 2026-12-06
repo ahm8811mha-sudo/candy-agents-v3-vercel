@@ -94,7 +94,7 @@ export async function GET(req: NextRequest) {
         priority: task.priority || null,
         ownerRole: task.owner_role || null,
         dueDate: task.due_date || null,
-        overdue: Boolean(task.due_date && String(task.due_date).slice(0, 10) < today && taskExecutionState(task) !== "REAL_DONE" && taskExecutionState(task) !== "INTERNAL_DONE"),
+        overdue: Boolean(task.due_date && String(task.status).toUpperCase() !== "CANCELLED" && String(task.due_date).slice(0, 10) < today && taskExecutionState(task) !== "REAL_DONE" && taskExecutionState(task) !== "INTERNAL_DONE"),
         progress: Number(task.progress_percent || 0),
         executionKind: isRealWorldTask(task) ? "REAL_WORLD" : "INTERNAL",
         state: taskExecutionState(task),
@@ -122,6 +122,7 @@ export async function GET(req: NextRequest) {
         budget: projectBudgetState({ ...project, budget: project.budget || project.budget_sar }),
         summary,
         overdueCount: shaped.filter((task) => task.overdue).length,
+        cancelNote: project.cancel_note ? String(project.cancel_note) : null,
         tasks: shaped,
       };
     });

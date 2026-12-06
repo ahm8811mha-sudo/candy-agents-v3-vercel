@@ -93,6 +93,8 @@ const bodySchema = z.discriminatedUnion("action", [
     priority: z.enum(["LOW", "MEDIUM", "HIGH"]).optional(),
     source: z.string().trim().max(120).optional(),
   }),
+  /** Owner order 5/12/2026: cancel projects #1-#7, their open steps, pending ideas and spend requests; record the decision and the company start date. Dry run unless apply. */
+  z.object({ action: z.literal("owner_cancel_all"), apply: z.boolean().optional(), relayedBy: z.string().trim().min(2).max(40).optional() }),
   z.object({
     action: z.literal("spend_step"),
     projectId: z.string().trim().min(3).max(120),
@@ -119,6 +121,11 @@ export async function POST(req: NextRequest) {
       const { listApprovals } = await import("@/lib/approvals");
       const { linkRadarRequestsToProjects } = await import("@/lib/company/radarProject");
       return NextResponse.json({ ok: true, result: await linkRadarRequestsToProjects(listApprovals(undefined, { includeArchived: true }) as never) });
+    }
+    if (body.action === "owner_cancel_all") {
+      await hydrateCompany();
+      const { ownerCancelAll } = await import("@/lib/company/ownerCancellation");
+      return NextResponse.json({ ok: true, result: await ownerCancelAll({ apply: body.apply === true, relayedBy: body.relayedBy }) });
     }
     if (body.action === "owner_execution_policy") {
       const result = await migrateOwnerExecutionPolicy({ apply: body.apply === true, actor: "bridge-master", notify: notifyAgent });

@@ -65,6 +65,11 @@ const EXECUTION_AGENT: Record<string, string> = {
   RISK: "hares",
 };
 
+/** Shown when anyone tries to work on a step the owner cancelled (5/12/2026): it is an archive record. */
+export const CANCELLED_PROJECT_NOTE = "ملغى بأمر المالك 5/12/2026 — بداية جديدة";
+export const CANCELLED_DECISION_ID = "od-2026-12-05-fresh-start";
+export const CANCELLED_STEP_MESSAGE = "ملغى بأمر المالك 5/12/2026 — بداية جديدة. الخطوة أرشيف للقراءة فقط.";
+
 const OPEN = new Set(["TODO", "OPEN", "IN_PROGRESS", "REVIEW", "BLOCKED", "WAITING_FUNDING", "ON_HOLD"]);
 const STUCK = new Set(["BLOCKED", "WAITING_FUNDING", "ON_HOLD"]);
 
@@ -421,6 +426,8 @@ export async function projectStepsReport(tenantId = getTenantId(), options: { in
       approvalStatus: (project.approval_status as string | null) ?? null,
       budget: projectBudgetState(project),
       budgetSAR: Number(project.budget || 0) || null,
+      /** A project cancelled by the owner's order is a read-only archive (the note and decision id are stored on the project row). */
+      archive: String(project.status || "").toUpperCase() === "CANCELLED" ? { readOnly: true, note: CANCELLED_PROJECT_NOTE, decisionId: CANCELLED_DECISION_ID } : null,
       approvedBudgetSAR: Number(project.approved_budget || 0) || 0,
       /** The same honest progress number the projects board shows. */
       progress: summarizeExecutionHonesty(projectTasks.filter((task) => !isDuplicateStep(task))).honestProgress,
@@ -431,6 +438,7 @@ export async function projectStepsReport(tenantId = getTenantId(), options: { in
         overdue: live.filter((step) => step.overdue).length,
         done: live.filter((step) => ["DONE", "ARCHIVED"].includes(step.status.toUpperCase())).length,
         review: live.filter((step) => step.status.toUpperCase() === "REVIEW").length,
+        cancelled: live.filter((step) => step.status.toUpperCase() === "CANCELLED").length,
         duplicates: steps.length - live.length,
       },
       steps: options.includeOutputs ? steps : steps.map((step) => ({ ...step, output: step.output ? `${step.output.slice(0, 280)}${step.output.length > 280 ? "…" : ""}` : null })),
@@ -507,6 +515,8 @@ export async function sweepProjectSteps(options: { tenantId?: string; projectId?
     const status = String(project.status || "").toUpperCase();
     // Closed projects are left alone unless explicitly reactivated.
     if (["CANCELLED", "ARCHIVED", "CLOSED", "COMPLETED"].includes(status) && !options.reactivate) continue;
+    // A project cancelled by the owner's order is an archive: even an explicit reactivate leaves it alone.
+    if (status === "CANCELLED") continue;
     // The scheduled sweep (no projectId) leaves projects rejected before this
     // rule alone; they are reactivated one by one (bridge "reactivate"). A
     // decision taken from now on runs the sweep for its own project.
@@ -671,6 +681,7 @@ export async function deliverStep(agentId: string, input: { taskId: string; outp
   const { data, error } = await client.from("tasks").select("id,project_id,title,status,owner_role,progress_percent,metadata").eq("id", input.taskId).eq("tenant_id", tenantId).maybeSingle();
   if (error) throw error;
   if (!data) throw new Error("الخطوة غير موجودة.");
+  if (String((data as { status?: unknown }).status).toUpperCase() === "CANCELLED") throw new Error(CANCELLED_STEP_MESSAGE);
   const task = data as StepRow;
   const owner = stepAgent(task);
   if (owner !== agentId && !input.master) throw new Error("هذه الخطوة ليست مسندة إليك.");
@@ -742,6 +753,7 @@ export async function approveStep(approverId: string, input: { taskId: string; d
   const { data, error } = await client.from("tasks").select("id,project_id,title,status,owner_role,progress_percent,metadata").eq("id", input.taskId).eq("tenant_id", tenantId).maybeSingle();
   if (error) throw error;
   if (!data) throw new Error("الخطوة غير موجودة.");
+  if (String((data as { status?: unknown }).status).toUpperCase() === "CANCELLED") throw new Error(CANCELLED_STEP_MESSAGE);
   const task = data as StepRow;
   if (isDuplicateStep(task)) throw new Error("هذه الخطوة مدموجة في خطوة أخرى.");
   const { data: project } = task.project_id
@@ -850,6 +862,7 @@ export async function completeStep(agentId: string, input: { taskId: string; evi
   const { data, error } = await client.from("tasks").select("id,project_id,title,description,status,owner_role,progress_percent,metadata").eq("id", input.taskId).eq("tenant_id", tenantId).maybeSingle();
   if (error) throw error;
   if (!data) throw new Error("الخطوة غير موجودة.");
+  if (String((data as { status?: unknown }).status).toUpperCase() === "CANCELLED") throw new Error(CANCELLED_STEP_MESSAGE);
   const task = data as StepRow;
   const owner = stepAgent(task);
   if (owner !== agentId && !input.master) throw new Error("هذه الخطوة ليست مسندة إليك؛ يغلقها مسؤولها فقط.");
@@ -946,6 +959,7 @@ export async function progressStep(agentId: string, input: ProgressInput, tenant
   const { data, error } = await client.from("tasks").select("id,project_id,title,status,owner_role,progress_percent,metadata").eq("id", input.taskId).eq("tenant_id", tenantId).maybeSingle();
   if (error) throw error;
   if (!data) throw new Error("الخطوة غير موجودة.");
+  if (String((data as { status?: unknown }).status).toUpperCase() === "CANCELLED") throw new Error(CANCELLED_STEP_MESSAGE);
   const task = data as StepRow;
   const owner = stepAgent(task);
   if (owner !== agentId && !input.master) throw new Error("هذه الخطوة ليست مسندة إليك.");
@@ -994,6 +1008,7 @@ export async function approveExternalSend(input: { taskId: string; actorId: stri
   const { data, error } = await client.from("tasks").select("id,project_id,title,status,owner_role,progress_percent,metadata").eq("id", input.taskId).eq("tenant_id", tenantId).maybeSingle();
   if (error) throw error;
   if (!data) throw new Error("الخطوة غير موجودة.");
+  if (String((data as { status?: unknown }).status).toUpperCase() === "CANCELLED") throw new Error(CANCELLED_STEP_MESSAGE);
   const task = data as StepRow;
   if (awaitingChairman(task) !== "external_send") throw new Error("هذه الخطوة لا تنتظر اعتماد إرسال خارجي.");
   const metadata = meta(task);
@@ -1026,6 +1041,7 @@ export async function recordExternalReply(agentId: string, input: { taskId: stri
   const { data, error } = await client.from("tasks").select("id,project_id,title,status,owner_role,progress_percent,metadata").eq("id", input.taskId).eq("tenant_id", tenantId).maybeSingle();
   if (error) throw error;
   if (!data) throw new Error("الخطوة غير موجودة.");
+  if (String((data as { status?: unknown }).status).toUpperCase() === "CANCELLED") throw new Error(CANCELLED_STEP_MESSAGE);
   const task = data as StepRow;
   const owner = stepAgent(task);
   if (owner !== agentId && !input.master) throw new Error("هذه الخطوة ليست مسندة إليك.");
@@ -1177,6 +1193,7 @@ export async function updateStepRouting(input: {
   const { data, error } = await client.from("tasks").select("id,status,metadata").eq("id", input.taskId).eq("tenant_id", tenantId).maybeSingle();
   if (error) throw error;
   if (!data) throw new Error("الخطوة غير موجودة.");
+  if (String((data as { status?: unknown }).status).toUpperCase() === "CANCELLED") throw new Error(CANCELLED_STEP_MESSAGE);
   if (input.dueRule && input.dueDate) throw new Error("dueDate وdueRule لا يجتمعان: الموعد إما تاريخ أو مرتبط بحدث.");
   const metadata = meta(data as StepRow);
   const status = String((data as StepRow).status).toUpperCase();
@@ -1240,9 +1257,10 @@ export async function addProjectStep(input: AddStepInput, tenantId = getTenantId
   if (!client) throw new Error("يتطلب قاعدة البيانات.");
   const title = input.title.trim().slice(0, 200);
   if (title.length < 3) throw new Error("عنوان الخطوة قصير.");
-  const { data: project, error } = await client.from("projects").select("id,project_number").eq("id", input.projectId).eq("tenant_id", tenantId).maybeSingle();
+  const { data: project, error } = await client.from("projects").select("id,project_number,status").eq("id", input.projectId).eq("tenant_id", tenantId).maybeSingle();
   if (error) throw error;
   if (!project) throw new Error("المشروع غير موجود.");
+  if (String((project as { status?: unknown }).status).toUpperCase() === "CANCELLED") throw new Error(CANCELLED_STEP_MESSAGE);
   const { data: existing, error: existingError } = await client.from("tasks").select("id,status,metadata").eq("tenant_id", tenantId).eq("project_id", input.projectId).eq("title", title);
   if (existingError) throw existingError;
   const live = ((existing || []) as StepRow[]).find((task) => !isDuplicateStep(task) && String(task.status).toUpperCase() !== "ARCHIVED");
@@ -1303,7 +1321,7 @@ export async function teamStepsOverview(tenantId = getTenantId()) {
 export const TEAM_OVERVIEW_AGENTS = new Set(["sultan", "diwan"]);
 
 export type ProjectBudgetState = {
-  state: "APPROVED" | "NOT_APPROVED" | "PENDING" | "NONE";
+  state: "APPROVED" | "NOT_APPROVED" | "PENDING" | "NONE" | "CANCELLED";
   requestedSAR: number;
   approvedSAR: number;
   label: string;
@@ -1323,6 +1341,8 @@ export function projectBudgetState(project: { status?: unknown; approval_status?
   const requestedSAR = Number(project.budget || 0) || 0;
   const approvedSAR = approval === "APPROVED" ? Number(project.approved_budget || 0) || requestedSAR : 0;
   const money = (value: number) => `${Math.round(value).toLocaleString("en-US")} ر.س`;
+  // Cancelled by the owner's order: nothing is approved, whatever the old approval row says.
+  if (status === "CANCELLED") return { state: "CANCELLED", requestedSAR, approvedSAR: 0, label: "ملغى بأمر المالك — الميزانية المعتمدة 0 ر.س" };
   if (approval === "APPROVED") return { state: "APPROVED", requestedSAR, approvedSAR, label: `الميزانية معتمدة: ${money(approvedSAR)}` };
   if (approval === "PENDING" || approval === "DEFERRED") return { state: "PENDING", requestedSAR, approvedSAR: 0, label: `الميزانية بانتظار الاعتماد (${money(requestedSAR)})` };
   if (approval === "REJECTED") {
@@ -1347,6 +1367,7 @@ export async function correctStep(input: { taskId: string; revokeApprovalBy?: st
   const { data, error } = await client.from("tasks").select("id,project_id,title,status,owner_role,progress_percent,metadata").eq("id", input.taskId).eq("tenant_id", tenantId).maybeSingle();
   if (error) throw error;
   if (!data) throw new Error("الخطوة غير موجودة.");
+  if (String((data as { status?: unknown }).status).toUpperCase() === "CANCELLED") throw new Error(CANCELLED_STEP_MESSAGE);
   const task = data as StepRow;
   const metadata = meta(task);
   const now = new Date().toISOString();

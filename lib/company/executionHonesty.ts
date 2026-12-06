@@ -85,6 +85,7 @@ export function isEmployeeExecuted(task: HonestyTask): boolean {
 
 /** A prepared step waiting on the Chairman's own act (one of his three categories). */
 export function awaitingChairman(task: HonestyTask): ChairmanCategory | null {
+  if (String(task.status || "").toUpperCase() === "CANCELLED") return null;
   const value = String(task.metadata?.awaitingChairman || "");
   return (CHAIRMAN_CATEGORIES as string[]).includes(value) ? (value as ChairmanCategory) : null;
 }
@@ -115,7 +116,8 @@ export type TaskExecutionState =
   | "ON_HOLD"          // funding rejected or paused
   | "INTERNAL_DONE"    // internal deliverable completed
   | "IN_PROGRESS"      // anything still moving
-  | "BLOCKED";
+  | "BLOCKED"
+  | "CANCELLED";       // cancelled by the owner's order: archive only, never counted
 
 export function isRealWorldTask(task: HonestyTask): boolean {
   return String(task.metadata?.executionKind || "INTERNAL") === "REAL_WORLD";
@@ -140,6 +142,7 @@ export function confirmationProof(task: HonestyTask): { proofId: string | null; 
 
 export function taskExecutionState(task: HonestyTask): TaskExecutionState {
   const status = String(task.status || "").toUpperCase();
+  if (status === "CANCELLED") return "CANCELLED";
   if (status === "WAITING_FUNDING") return "WAITING_FUNDING";
   if (status === "ON_HOLD") return "ON_HOLD";
   if (status === "BLOCKED") return "BLOCKED";
@@ -160,6 +163,7 @@ export const executionStateLabels: Record<TaskExecutionState, string> = {
   INTERNAL_DONE: "مكتمل (عمل داخلي)",
   IN_PROGRESS: "قيد العمل",
   BLOCKED: "بانتظار الاعتماد",
+  CANCELLED: "ملغاة",
 };
 
 export type HonestySummary = {
@@ -174,7 +178,9 @@ export type HonestySummary = {
   honestProgress: number;
 };
 
-export function summarizeExecutionHonesty(tasks: HonestyTask[]): HonestySummary {
+export function summarizeExecutionHonesty(allTasks: HonestyTask[]): HonestySummary {
+  // A step cancelled by the owner's order is an archive record, never part of the count.
+  const tasks = allTasks.filter((task) => String(task.status || "").toUpperCase() !== "CANCELLED");
   const summary: HonestySummary = {
     totalTasks: tasks.length,
     internalTotal: 0,

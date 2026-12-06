@@ -33,19 +33,26 @@ export type StuckItem = {
 export type DashboardStep = { id: string; title: string; status: string; statusLabel: string; tone: Tone; ownerName: string; dueDate: string | null; holdNote: string | null; href: string; hrefLabel: string };
 export type DashboardProject = {
   id: string; number: number | null; name: string; status: string; statusLabel: string; active: boolean; progress: number; tone: Tone;
-  counts: { total: number; open: number; overdue: number; stuck: number; done: number };
+  counts: { total: number; open: number; overdue: number; stuck: number; done: number; cancelled: number };
+  /** Cancelled by the owner's order: a read-only archive that counts in no KPI. */
+  archived: boolean; archiveNote: string | null;
   href: string; steps: DashboardStep[];
   spend: Array<{ id: string; subject: string; amountSAR: number; holderName: string; stuck: boolean; href: string }>;
 };
 
+/** The company's start date and the owner's recorded decisions (read from the bridge too). */
+export type OfficeCompany = { startDate: string | null; ownerDecisions: Array<{ id: string; text: string; decidedOn: string; decidedBy: string; source: string }> };
+
 export type OfficeDashboard = {
+  company?: OfficeCompany;
   asOf: string; kpis: DashboardKpi[]; values: KpiValues; history: { baselineDate: string | null };
   needsAction: ActionItem[]; stuck: StuckItem[]; projects: DashboardProject[];
 };
 
 export type ReportProject = {
   id: string; number: number | null; name: string; status: string; progress?: number;
-  counts: { total: number; open: number; stuck: number; overdue: number; done: number };
+  counts: { total: number; open: number; stuck: number; overdue: number; done: number; cancelled?: number };
+  archive?: { readOnly: boolean; note: string; decisionId: string } | null;
   steps: ProjectStepView[];
 };
 export type StepsReportLike = { totals: { projects: number; stuckSteps: number; overdueSteps: number }; projects: ReportProject[] };
@@ -64,7 +71,7 @@ export const PROJECT_STATUS_LABEL: Record<string, string> = {
 };
 export const STEP_STATUS_LABEL: Record<string, string> = {
   TODO: "لم تبدأ", OPEN: "مفتوحة", IN_PROGRESS: "قيد العمل", REVIEW: "قيد المراجعة", BLOCKED: "معطلة",
-  WAITING_FUNDING: "بانتظار التمويل", ON_HOLD: "موقوفة بقرار", DONE: "منجزة", ARCHIVED: "مؤرشفة",
+  WAITING_FUNDING: "بانتظار التمويل", ON_HOLD: "موقوفة بقرار", DONE: "منجزة", ARCHIVED: "مؤرشفة", CANCELLED: "ملغاة",
 };
 
 export const personName = (id: string | null | undefined) => {
@@ -203,12 +210,13 @@ export function buildOfficeDashboard(input: { report: StepsReportLike; spendQueu
       return {
         id: p.id, number: p.number, name: p.name, status: p.status, statusLabel: PROJECT_STATUS_LABEL[p.status.toUpperCase()] || p.status,
         active: p.status.toUpperCase() === "ACTIVE", progress: typeof p.progress === "number" ? p.progress : 0, tone,
-        counts: { total: p.counts.total, open: p.counts.open, overdue: p.counts.overdue, stuck: p.counts.stuck, done: p.counts.done },
+        counts: { total: p.counts.total, open: p.counts.open, overdue: p.counts.overdue, stuck: p.counts.stuck, done: p.counts.done, cancelled: p.counts.cancelled ?? 0 },
+        archived: p.status.toUpperCase() === "CANCELLED", archiveNote: p.archive?.note ?? null,
         href: projectHref(p.id), steps,
         spend: spendQueue.filter((s) => s.projectId === p.id).map((s) => ({ id: s.id, subject: s.subject, amountSAR: s.amountSAR, holderName: s.holderName, stuck: s.stuck, href: s.fileHref })),
       };
     })
-    .sort((a, b) => Number(b.active) - Number(a.active) || (b.number ?? 0) - (a.number ?? 0));
+    .sort((a, b) => Number(a.archived) - Number(b.archived) || Number(b.active) - Number(a.active) || (b.number ?? 0) - (a.number ?? 0));
 
   return { asOf: now.toISOString(), kpis, values, history: { baselineDate: baseline?.date || null }, needsAction, stuck, projects };
 }

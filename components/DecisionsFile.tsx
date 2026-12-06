@@ -25,6 +25,12 @@ export default function DecisionsFile() {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState("");
   const [tab, setTab] = useState<Row["group"]>("awaiting");
+  const [owner, setOwner] = useState<{ startDate: string | null; items: Array<{ id: string; text: string; decidedOn: string; source: string }> }>({ startDate: null, items: [] });
+  useEffect(() => {
+    fetch("/api/company/owner-decisions", { cache: "no-store" }).then((res) => res.json()).then((json) => {
+      if (json?.ok) setOwner({ startDate: json.companyStartDate || null, items: json.ownerDecisions || [] });
+    }).catch(() => undefined);
+  }, []);
   useEffect(() => {
     fetch("/api/company/decisions-file", { cache: "no-store" }).then(async (res) => {
       const json = await res.json().catch(() => ({}));
@@ -37,6 +43,13 @@ export default function DecisionsFile() {
   const group = GROUPS.find((g) => g.key === tab)!;
   return <main className="ov-page" aria-labelledby="decisions-title">
     <header className="ov-head"><div><h1 id="decisions-title">ملف القرارات</h1><p>كل طلب صرف بتوصيات الأقسام، وخياراته بنسبة الأفضلية، ومشروعه. القرار لك وحدك.</p></div></header>
+    {owner.items.length ? <section className="ov-section" aria-label="قراراتك المسجلة">
+      <h2>قراراتك المسجلة{owner.startDate ? ` · بداية الشركة ${fmt(owner.startDate)}` : ""}</h2>
+      <ul className="ov-list">{owner.items.map((d) => <li key={d.id} className="ov-drill-item">
+        <p className="ov-drill-reason"><b>قرارك:</b> «{d.text}»</p>
+        <div className="ov-drill-meta is-dates"><span>{fmt(d.decidedOn)}</span><span>{d.source}</span></div>
+      </li>)}</ul>
+    </section> : null}
     {error ? <p className="ov-alert" role="alert">{error}</p> : null}
     {!rows && !error ? <p className="ov-empty" role="status">جارٍ القراءة…</p> : null}
     {rows ? <>

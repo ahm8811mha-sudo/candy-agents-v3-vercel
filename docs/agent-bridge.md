@@ -217,3 +217,10 @@ The responsible employee executes a real-world step and closes it with evidence.
   ```
 
   and the due date becomes the reply date + N working days (Sunday–Thursday). `pending_decision` records the rule while a company decision blocks the first event; the stuck queue shows it.
+
+## Owner order 5/12/2026: cancellation and fresh start
+
+- `POST /api/bridge/projects {"action":"owner_cancel_all","apply":false}` (master key) lists what the order covers (projects #1–#7 with their open steps, queued agent work, pending ideas and spend requests). With `"apply":true` it cancels them (status CANCELLED, approved budget 0, the note «ملغى بأمر المالك 5/12/2026 — بداية جديدة»), records the decision and sets the company start date. Idempotent; deletes nothing.
+- `GET /api/bridge/chairman/digest?view=decisions` (digest or master key) returns `ownerDecisions` (verbatim text, date, source, who relayed it) and `companyStartDate`. The default digest and `?view=office` carry the same two fields.
+- A cancelled project or step is a read-only archive: it leaves escalation, the sweep, nudges, needs-action and every KPI; the database refuses to reopen it.
+- `GET /api/bridge/projects?projectId=…&detail=1` shows `status`, `approved_budget`, `cancel_note`, `cancelled_at`, `cancel_decision_id` for a project.
