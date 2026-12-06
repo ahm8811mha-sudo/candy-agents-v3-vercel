@@ -47,7 +47,7 @@ export function getProductionReadiness(): ProductionReadiness {
   const supabaseEnvironment = getSupabaseEnvironmentReadiness();
   const hasServerSecret = supabaseEnvironment.hasServerKey;
   const hasPublicAnonServerWriteFallback = Boolean(process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
-  const personalAccessCode = process.env.ORVANTA_OWNER_ACCESS_KEY || process.env.API_SECRET_KEY || "";
+  const personalAccessCode = process.env.ORVANTA_OWNER_ACCESS_KEY || "";
   const personalAccessCodeConfigured = Boolean(personalAccessCode);
   // Strength is judged on the CONFIGURED code, not on what the login form
   // accepts. This is the only place a length rule protects anything: it warns

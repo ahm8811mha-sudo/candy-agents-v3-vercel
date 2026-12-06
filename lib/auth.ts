@@ -6,8 +6,8 @@ import {
   OWNER_ACCESS_COOKIE,
   isOwnerAccessConfigured,
   ownerLoginName,
-  readOwnerAccessSession,
 } from "./security/personalAccess";
+import { verifyOwnerAccess } from "./security/ownerSessionGuard";
 
 export const ACCESS_COOKIE = "orvanta_access_token";
 export const REFRESH_COOKIE = "orvanta_refresh_token";
@@ -145,7 +145,7 @@ export async function authenticateRequest(req: NextRequest): Promise<AuthUser | 
   }
 
   if (isPersonalOwnerMode()) {
-    const session = await readOwnerAccessSession(req.cookies.get(OWNER_ACCESS_COOKIE)?.value);
+    const session = await verifyOwnerAccess(req.cookies.get(OWNER_ACCESS_COOKIE)?.value);
     if (session) return personalOwnerUser(session);
   }
 

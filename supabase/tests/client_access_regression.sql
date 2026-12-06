@@ -60,7 +60,7 @@ begin
       and (
         -- Owner decisions are append-only through orvanta_record_owner_decision
         -- (M11): the service key may read them, never insert or edit them.
-        c.relname = 'company_owner_decisions'
+        c.relname in ('company_owner_decisions', 'owner_session_issuances', 'owner_session_policy')
         or c.relkind in ('v', 'm')
         or (
           has_table_privilege('service_role', c.oid, 'INSERT')
