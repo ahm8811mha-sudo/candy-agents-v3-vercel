@@ -172,6 +172,7 @@ declare
   v_dup text;
 begin
   alter table public.financial_transactions disable trigger orvanta_guard_financial_transaction_approval;
+  alter table public.financial_transactions disable trigger zz_orvanta_require_recorded_approver; -- C-044 (later migration); seeding legacy rows only
   insert into public.financial_transactions (id, opportunity_id, type, amount, description, status, tenant_id, created_at) values
     ('c043t-1', null, 'BUDGET', 30000, 'ميزانية التحليل والاختبار', 'APPROVED', 'golden-star', '2026-06-24 10:00+00'),
     ('c043t-2', null, 'BUDGET', 50000, 'ميزانية التحليل والاختبار', 'APPROVED', 'golden-star', '2026-06-25 10:00+00'),
@@ -181,6 +182,7 @@ begin
     ('c043t-6', null, 'BUDGET', 1500, 'ميزانية التحليل والاختبار', 'APPROVED', 'golden-star', '2026-07-16 14:00:27+00'),
     ('c043u-unrelated', null, 'BUDGET', 700, 'untouched', 'APPROVED', 'golden-star', '2026-06-01 10:00+00');
   alter table public.financial_transactions enable trigger orvanta_guard_financial_transaction_approval;
+  alter table public.financial_transactions enable trigger zz_orvanta_require_recorded_approver;
 
   v_marked := public.orvanta_mark_financial_rows_analysis_only(
     array['c043t-1', 'c043t-2', 'c043t-3', 'c043t-4', 'c043t-5', 'c043t-6'],

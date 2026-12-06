@@ -38,6 +38,13 @@ export async function GET(req: NextRequest) {
       const { getTenantId } = await import("@/lib/tenant");
       return NextResponse.json({ ok: true, ...(await loadOfficeDashboard(getTenantId())) }, { headers: { "cache-control": "no-store" } });
     }
+    // ?view=closure: proof of the owner's 6/12 order (C-044): approved totals 0, nothing financial
+    // or work-related open, the 13 policies untouched, the APPROVED-needs-an-approver rule on every
+    // status table, the intake kill switch on. Read-only.
+    if (req.nextUrl.searchParams.get("view") === "closure") {
+      const { closureReport } = await import("@/lib/company/ownerCloseAll");
+      return NextResponse.json(await closureReport(), { headers: { "cache-control": "no-store" } });
+    }
     // ?view=decisions: the owner's recorded decisions (verbatim text, date, source) and the company start date, so they can be checked without trusting anyone's word.
     if (req.nextUrl.searchParams.get("view") === "decisions") {
       const { listOwnerDecisions, companyStartDate } = await import("@/lib/company/ownerDecisions");

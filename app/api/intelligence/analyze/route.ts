@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { analysisTransactionRow, capAnalysisBudget } from "@/lib/company/analysisFinance";
+import { intakeStopped } from "@/lib/company/intakeFreeze";
 
 const rid = (p: string) => `${p}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
@@ -16,6 +17,10 @@ function calcRoi(cost: number, revenue: number) {
 }
 
 export async function POST(req: Request) {
+  // Kill switch (owner order 6/12/2026, C-044): stopped unless ORVANTA_ANALYZE_ENABLED=1 and the
+  // company.intake_freeze setting is lifted. Nothing is written while stopped.
+  const stop = await intakeStopped("analyze");
+  if (stop.stopped) return NextResponse.json({ ok: false, stopped: true, error: stop.reason }, { status: 423 });
   const body = await req.json();
   const budget = capAnalysisBudget(body.budget);
   const riskProfile = String(body.riskProfile || "MEDIUM").toUpperCase();

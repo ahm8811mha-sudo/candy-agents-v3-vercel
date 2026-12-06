@@ -181,6 +181,10 @@ export async function seedEnterpriseOperatingSystem() {
 export async function runOpportunityRadar(source = "MANUAL", request = "", evidence = "") {
   const supabase = getSupabaseAdmin();
   if (!supabase) throw new DatabaseNotConfiguredError("Supabase is not configured.");
+  // Owner order 6/12/2026 (C-044): no new radar proposals or projects while the company starts empty.
+  const { intakeStopped } = await import("./company/intakeFreeze");
+  const stop = await intakeStopped("opportunity_radar");
+  if (stop.stopped) return { skipped: true, stopped: true, reason: stop.reason || "Stopped by the owner's order.", run: null };
   await seedEnterpriseOperatingSystem();
 
   if (source === "DAILY_CRON") {
