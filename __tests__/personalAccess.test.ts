@@ -96,7 +96,9 @@ describe("personal owner access", () => {
     const legacy = `${encoded}.${createHmac("sha256", secret).update(encoded).digest("hex")}`;
     await expect(verifyOwnerAccessToken(legacy, now)).resolves.toBe(true);
     const session = await readOwnerAccessSession(legacy, now);
-    expect(session).toEqual({ name: null, sid: null });
+    expect(session).toMatchObject({ name: null, sid: null });
+    // Its issue time is derived from the old 365-day lifetime, so an epoch can still end it.
+    expect(session?.iat).toBe(Math.floor(now / 1000) + 3600 - 365 * 86_400);
     expect(personalOwnerUser(session).name).toBeTruthy();
   });
 

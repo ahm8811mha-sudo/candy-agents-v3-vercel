@@ -33,6 +33,30 @@ describe("owner unlock with the configured access code", () => {
     const cookie = response.cookies.get(OWNER_ACCESS_COOKIE);
     expect(cookie?.httpOnly).toBe(true);
     await expect(verifyOwnerAccessToken(cookie?.value)).resolves.toBe(true);
+    // The issuance is logged (and nothing is counted against the brute-force budget).
+    expect(boundary.rpc).toHaveBeenCalledTimes(1);
+    expect(boundary.rpc).toHaveBeenCalledWith("orvanta_log_owner_cookie_issuance", expect.objectContaining({
+      p_sid: expect.stringMatching(/^[0-9a-f]{32}$/),
+      p_ip: expect.any(String),
+      p_device_fingerprint: expect.stringMatching(/^[0-9a-f]{64}$/),
+    }));
+    const maxAge = cookie?.maxAge ?? 0;
+    expect(maxAge).toBe(30 * 24 * 3600);
+  });
+
+  it("issues no cookie when the issuance cannot be logged", async () => {
+    boundary.rpc.mockResolvedValue({ data: null, error: { message: "db down" } });
+    const response = await POST(request({ code: shortCode }));
+    expect(response.status).toBe(503);
+    expect(response.cookies.get(OWNER_ACCESS_COOKIE)).toBeUndefined();
+  });
+
+  it("does not accept API_SECRET_KEY as the owner link code (no fallback)", async () => {
+    vi.stubEnv("ORVANTA_OWNER_ACCESS_KEY", "");
+    vi.stubEnv("API_SECRET_KEY", "a-system-key-that-must-not-open-the-owner-door");
+    const response = await POST(request({ code: "a-system-key-that-must-not-open-the-owner-door" }));
+    expect(response.status).toBe(503);
+    expect(response.cookies.get(OWNER_ACCESS_COOKIE)).toBeUndefined();
     expect(boundary.rpc).not.toHaveBeenCalled();
   });
 
@@ -51,7 +75,8 @@ describe("owner unlock with the configured access code", () => {
     expect(failed.cookies.get(OWNER_ACCESS_COOKIE)).toBeUndefined();
     const success = await POST(request({ code: shortCode }));
     expect(success.status).toBe(200);
-    expect(boundary.rpc).toHaveBeenCalledTimes(1);
+    // One rate-limit count for the failure, one issuance log for the success.
+    expect(boundary.rpc).toHaveBeenCalledTimes(2);
   });
 
   it("uses the updated server code and rejects the previous one", async () => {

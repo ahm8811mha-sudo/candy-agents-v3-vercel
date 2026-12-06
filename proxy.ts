@@ -3,8 +3,8 @@ import { safeInternalDestination } from "@/lib/security/navigation";
 import {
   OWNER_ACCESS_COOKIE,
   isOwnerAccessConfigured,
-  verifyOwnerAccessToken,
 } from "@/lib/security/personalAccess";
+import { verifyOwnerAccess } from "@/lib/security/ownerSessionGuard";
 import { AGENT_BRIDGE_HEADER, CHAIRMAN_DIGEST_HEADER, authorizeBridgeHeaders } from "@/lib/security/agentBridgeAuth";
 import { PUBLIC_PAGE_HEADER, shouldServePublicDocument } from "@/lib/security/publicPages";
 
@@ -107,7 +107,7 @@ export async function proxy(req: NextRequest) {
 
   const configured = isOwnerAccessConfigured();
   const token = req.cookies.get(OWNER_ACCESS_COOKIE)?.value;
-  const unlocked = configured && (await verifyOwnerAccessToken(token));
+  const unlocked = configured && Boolean(await verifyOwnerAccess(token));
 
   if (req.nextUrl.pathname === "/login" && unlocked) {
     const destination = req.nextUrl.searchParams.get("next");

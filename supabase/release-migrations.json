@@ -24,6 +24,7 @@
     "20261206000500_cancel_ceo_office_followups.sql",
     "20261206000600_owner_decision_auth_attestation.sql",
     "20261206000700_owner_decision_hardening_financial_gate.sql",
+    "20261206000800_owner_session_audit_and_revocation.sql",
     "20261206000900_approved_requires_recorded_approver.sql"
   ],
   "suites": [
@@ -35,6 +36,7 @@
     "supabase/tests/owner_decision_budget_gate_regression.sql",
     "supabase/tests/c038_m7_m11_regression.sql",
     "supabase/tests/c043_financial_gate_regression.sql",
+    "supabase/tests/owner_sessions_regression.sql",
     "supabase/tests/c044_approved_requires_approver_regression.sql"
   ]
 }
