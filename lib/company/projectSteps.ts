@@ -209,9 +209,9 @@ async function loadSteps(tenantId: string, projectIds?: string[]) {
       return query.order("created_at", { ascending: false }).order("id").range(offset, offset + 249);
     };
     const base = "id,name,status,project_number,budget,approval_status,approved_budget,created_at,financial_snapshot";
-    let { data, error } = await read(`${base},owner_decision_id`);
-    // Before the C-038 migration is applied the column does not exist: read without it rather than fail.
-    if (error && /owner_decision_id/.test(String(error.message || ""))) ({ data, error } = await read(base));
+    let { data, error } = await read(`${base},owner_decision_id,cancel_note,cancel_decision_id`);
+    // Before the C-038 / 5-12 migrations are applied the columns do not exist: read without them rather than fail.
+    if (error && /owner_decision_id|cancel_note|cancel_decision_id/.test(String(error.message || ""))) ({ data, error } = await read(base));
     if (error) throw error;
     projects.push(...((data || []) as unknown as Record<string, unknown>[]));
     if (!data || data.length < 250) break;
@@ -441,7 +441,8 @@ export async function projectStepsReport(tenantId = getTenantId(), options: { in
       /** The id of the owner decision stored on the project row (set by the database when a budget is approved); null when none. */
       ownerDecisionId: (typeof project.owner_decision_id === "string" && project.owner_decision_id ? project.owner_decision_id : null) ?? decision?.id ?? null,
       /** A project cancelled by the owner's order is a read-only archive (the note and decision id are stored on the project row). */
-      archive: String(project.status || "").toUpperCase() === "CANCELLED" ? { readOnly: true, note: CANCELLED_PROJECT_NOTE, decisionId: CANCELLED_DECISION_ID } : null,
+      // The archive label is the one the closing order wrote (5/12 cancel or the 6/12 close-all), not a fixed text.
+      archive: String(project.status || "").toUpperCase() === "CANCELLED" ? { readOnly: true, note: (project.cancel_note as string | null) || CANCELLED_PROJECT_NOTE, decisionId: (project.cancel_decision_id as string | null) || CANCELLED_DECISION_ID } : null,
       approvedBudgetSAR: budget.approvedSAR,
       storedApprovedBudgetSAR: Number(project.approved_budget || 0) || 0,
       /** The same honest progress number the projects board shows. */
