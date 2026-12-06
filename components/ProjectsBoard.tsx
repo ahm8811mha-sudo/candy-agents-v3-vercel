@@ -62,14 +62,11 @@ type ProjectTask = {
   acceptanceCriteria?: string[];
   dueRule?: { text: string; stage: string; workingDaysAfterReply: number; decisionNote?: string | null } | null;
   preparedMessage?: string | null;
-  mergedFrom?: MergedRef[];
 };
-
-type MergedRef = { fromProjectId: string; fromProjectNumber: number | null; fromTaskId: string; fromTitle: string; output: string | null; evidence: { summary: string; links: string[]; files: string[] } | null; sources: string[]; decisionId: string; mergedAt: string };
 
 const AGENT_NAMES: Record<string, string> = {
   sultan: "سلطان", abdulrahman: "عبدالرحمن", noura: "نورة", fahad: "فهد", sara: "سارة", khalid: "خالد",
-  majed: "ماجد", rased: "راصد", ameen: "أمين", hares: "حارس", diwan: "ريان",
+  majed: "ماجد", rased: "راصد", ameen: "أمين", hares: "حارس", diwan: "ريان", it: "It",
 };
 
 type Project = {
@@ -79,16 +76,13 @@ type Project = {
   projectNumber: number | null;
   createdAt: string | null;
   budgetSAR: number | null;
-  budget?: { state: "APPROVED" | "NOT_APPROVED" | "PENDING" | "NONE" | "UNVERIFIED"; requestedSAR: number; approvedSAR: number; label: string };
-  closure?: { reason: string; mergedIntoProjectId: string | null; mergedIntoProjectNumber: number | null; decisionId: string; decidedBy: string; at: string } | null;
-  mergedFrom?: MergedRef[];
+  budget?: { state: "APPROVED" | "NOT_APPROVED" | "PENDING" | "NONE" | "CANCELLED" | "UNBACKED"; backed?: boolean; requestedSAR: number; approvedSAR: number; label: string };
   summary: HonestySummary;
   overdueCount: number;
+  /** Set when the owner cancelled the project: the archive note, shown read-only. */
+  cancelNote?: string | null;
   tasks: ProjectTask[];
 };
-
-/** Closed projects leave the active list; a toggle shows them for the record. */
-const CLOSED_STATUS = new Set(["CANCELLED", "ARCHIVED", "CLOSED", "COMPLETED"]);
 
 const sar = new Intl.NumberFormat("ar-SA-u-nu-latn", { style: "currency", currency: "SAR", maximumFractionDigits: 0 });
 
@@ -98,6 +92,7 @@ const GROUPS: Array<{ key: string; label: string; states: TaskExecutionState[] }
   { key: "blocked", label: "متوقفة على اعتماد أو تمويل", states: ["WAITING_FUNDING", "BLOCKED", "ON_HOLD"] },
   { key: "active", label: "قيد التنفيذ لدى المسؤولين", states: ["IN_PROGRESS"] },
   { key: "done", label: "منتهية", states: ["REAL_DONE", "INTERNAL_DONE"] },
+  { key: "cancelled", label: "ملغاة بأمر المالك (أرشيف للقراءة فقط)", states: ["CANCELLED"] },
 ];
 
 export default function ProjectsBoard() {
@@ -108,8 +103,7 @@ export default function ProjectsBoard() {
   const [error, setError] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [showClosed, setShowClosed] = useState(false);
-  const [decisions, setDecisions] = useState<Array<{ id: string; title: string; amountSAR: number | null; status: string; approvalStatus: string; fileHref: string; project: { id: string } | null; relatedProjects?: Array<{ id: string }>; chairmanDecision?: { recommendedBy: string } | null }>>([]);
+  const [decisions, setDecisions] = useState<Array<{ id: string; title: string; amountSAR: number | null; status: string; approvalStatus: string; fileHref: string; project: { id: string } | null }>>([]);
   useEffect(() => {
     fetch("/api/company/decisions-file", { cache: "no-store" }).then((res) => res.json()).then((json) => { if (json?.ok) setDecisions(json.decisions || []); }).catch(() => undefined);
   }, []);
@@ -145,13 +139,11 @@ export default function ProjectsBoard() {
     if (requested) setSelectedId(requested);
   }, []);
 
-  const closedCount = useMemo(() => projects.filter((p) => CLOSED_STATUS.has(p.status.toUpperCase())).length, [projects]);
   const shown = useMemo(() => {
     const needle = query.trim();
-    const pool = showClosed ? projects : projects.filter((p) => !CLOSED_STATUS.has(p.status.toUpperCase()) || p.id === selectedId);
-    if (!needle) return pool;
-    return pool.filter((project) => project.name.includes(needle) || project.tasks.some((task) => task.title.includes(needle)));
-  }, [projects, query, showClosed, selectedId]);
+    if (!needle) return projects;
+    return projects.filter((project) => project.name.includes(needle) || project.tasks.some((task) => task.title.includes(needle)));
+  }, [projects, query]);
 
   const selected = useMemo(
     () => shown.find((project) => project.id === selectedId) || shown[0] || null,
@@ -159,11 +151,10 @@ export default function ProjectsBoard() {
   );
 
   const portfolio = useMemo(() => {
-    const active = projects.filter((p) => !CLOSED_STATUS.has(p.status.toUpperCase()));
-    const waitingOwner = active.reduce((sum, p) => sum + p.summary.planReady, 0);
-    const overdue = active.reduce((sum, p) => sum + p.overdueCount, 0);
-    const waitingFunding = active.reduce((sum, p) => sum + p.summary.waitingFunding, 0);
-    return { count: active.length, waitingOwner, overdue, waitingFunding };
+    const waitingOwner = projects.reduce((sum, p) => sum + p.summary.planReady, 0);
+    const overdue = projects.reduce((sum, p) => sum + p.overdueCount, 0);
+    const waitingFunding = projects.reduce((sum, p) => sum + p.summary.waitingFunding, 0);
+    return { count: projects.length, waitingOwner, overdue, waitingFunding };
   }, [projects]);
 
   async function updateTask(task: ProjectTask, status: string, progressPercent: number) {
@@ -257,11 +248,6 @@ export default function ProjectsBoard() {
               onChange={(e) => setQuery(e.target.value)}
             />
           </label>
-          {closedCount > 0 && (
-            <label className="decide-row__meta" style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
-              <input type="checkbox" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} /> عرض المشاريع المغلقة ({closedCount})
-            </label>
-          )}
 
           <div className="decide-desk">
             <div className="decide-queue" role="listbox" aria-label="قائمة المشاريع">
@@ -300,6 +286,9 @@ export default function ProjectsBoard() {
                     </span>
                     <h2 className="decide-detail__title">{selected.name}</h2>
                   </div>
+                  {selected.status.toUpperCase() === "CANCELLED" && (
+                    <p className="notice" role="note">{selected.cancelNote || "ملغى بأمر المالك 5/12/2026 — بداية جديدة"} · أرشيف للقراءة فقط، الميزانية المعتمدة 0 ر.س.</p>
+                  )}
 
                   <div className="project-progress">
                     <div className="project-progress__head">
@@ -319,19 +308,7 @@ export default function ProjectsBoard() {
                     )}
                   </div>
 
-                  {selected.closure ? (
-                    <p className="notice">مغلق: {selected.closure.reason}{selected.closure.mergedIntoProjectId ? <> · <Link className="text-action" href={`/projects?project=${encodeURIComponent(selected.closure.mergedIntoProjectId)}`}>افتح مشروع #{selected.closure.mergedIntoProjectNumber ?? "؟"}</Link></> : null} · بقرار {selected.closure.decidedBy}</p>
-                  ) : null}
-                  {selected.budget ? <p className={`notice${selected.budget.state === "UNVERIFIED" ? " error" : ""}`}>{selected.budget.label}</p> : null}
-                  {selected.mergedFrom?.length ? (
-                    <section className="delivery-panel" style={{ padding: 12 }}>
-                      <b>مدموج من مشاريع أخرى ({selected.mergedFrom.length})</b>
-                      {selected.mergedFrom.map((m) => (
-                        <div key={m.fromTaskId} className="task-row"><div className="task-row__main"><b>#{m.fromProjectNumber ?? "؟"} · {m.fromTitle}</b>
-                          <small className="task-row__meta">{(m.evidence?.summary || m.output || "").slice(0, 400)}</small></div></div>
-                      ))}
-                    </section>
-                  ) : null}
+                  {selected.budget ? <p className="notice">{selected.budget.label}</p> : null}
 
                   {selected.budgetSAR ? (
                     <div className="decide-detail__facts">
@@ -343,8 +320,8 @@ export default function ProjectsBoard() {
 
                   <section className="task-group" aria-label="قرارات المشروع">
                     <h3 className="task-group__title">قرارات المشروع</h3>
-                    {decisions.filter((d) => d.project?.id === selected.id || d.relatedProjects?.some((r) => r.id === selected.id)).length ? decisions.filter((d) => d.project?.id === selected.id || d.relatedProjects?.some((r) => r.id === selected.id)).map((d) => (
-                      <div key={d.id} className="task-row"><div className="task-row__main"><b>{d.title}</b><small className="task-row__meta">{d.chairmanDecision ? "قرار رئيس مجلس الإدارة" : d.approvalStatus === "APPROVED" ? "معتمد" : d.approvalStatus === "REJECTED" ? (selected.budget?.state === "NOT_APPROVED" && selected.status.toUpperCase() !== "REJECTED" ? "مرفوض — المشروع أُعيد تفعيله بلا صرف" : "مرفوض") : d.status}{d.amountSAR ? ` · ${sar.format(d.amountSAR)}` : ""}</small></div><div className="task-row__actions"><Link className="text-action" href={d.fileHref}>ملف القرار</Link></div></div>
+                    {decisions.filter((d) => d.project?.id === selected.id).length ? decisions.filter((d) => d.project?.id === selected.id).map((d) => (
+                      <div key={d.id} className="task-row"><div className="task-row__main"><b>{d.title}</b><small className="task-row__meta">{d.approvalStatus === "APPROVED" ? "معتمد" : d.approvalStatus === "REJECTED" ? (selected.budget?.state === "NOT_APPROVED" && selected.status.toUpperCase() !== "REJECTED" ? "مرفوض — المشروع أُعيد تفعيله بلا صرف" : "مرفوض") : d.status}{d.amountSAR ? ` · ${sar.format(d.amountSAR)}` : ""}</small></div><div className="task-row__actions"><Link className="text-action" href={d.fileHref}>ملف القرار</Link></div></div>
                     )) : <p className="notice">لا قرارات صرف مرتبطة بهذا المشروع.</p>}
                   </section>
 
@@ -385,12 +362,6 @@ export default function ProjectsBoard() {
                               {task.state === "PLAN_READY" && task.awaitingChairman === "external_send" && task.preparedMessage && (
                                 <div className="decide-panel task-row__output"><small className="task-row__meta">الرسالة الجاهزة للإرسال</small><div style={{ whiteSpace: "pre-wrap", lineHeight: 1.8 }}>{task.preparedMessage}</div></div>
                               )}
-                              {task.mergedFrom?.map((m) => (
-                                <small key={m.fromTaskId} className="task-row__proof">مدموج من #{m.fromProjectNumber ?? "؟"} «{m.fromTitle}»: {(m.evidence?.summary || m.output || "").slice(0, 300)}
-                                  {[...(m.evidence?.links || []), ...m.sources].filter((link) => /^https?:\/\//.test(link)).slice(0, 5).map((link) => <a key={link} href={link} target="_blank" rel="noreferrer"> · رابط</a>)}
-                                  {m.evidence?.files.length ? ` · ملفات: ${m.evidence.files.join("، ")}` : ""}
-                                </small>
-                              ))}
                               {task.state === "PLAN_READY" && task.evidence && (
                                 <small className="task-row__proof">ما أعدّه {AGENT_NAMES[task.evidence.by] || task.evidence.by}{task.evidence.doneOn ? ` (${task.evidence.doneOn})` : ""}: {task.evidence.summary}
                                   {task.evidence.links.map((link) => /^https?:\/\//.test(link) ? <a key={link} href={link} target="_blank" rel="noreferrer"> · رابط</a> : null)}

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { submitIdeaCritical, readIdeasCritical, ideaStats, generateDailyIdeaCritical, enrichIdea, addRecommendationCritical, updateIdeaStudyCritical } from "@/lib/company/ideas";
+import { submitIdeaCritical, readIdeasCritical, ideaStats, generateDailyIdeaCritical, enrichIdea, addRecommendationCritical, updateIdeaStudyCritical, recordRegulatoryReviewCritical } from "@/lib/company/ideas";
 import { ideaStudySchema } from "@/lib/company/ideaAssessment";
 import { executeApprovedIdea } from "@/lib/company/ideaExecution";
 import { requireCompanyContext } from "@/lib/company-os/context";
@@ -15,6 +15,8 @@ const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("generate") }),
   z.object({ action: z.literal("analyze"), ideaId: id }),
   z.object({ action: z.literal("execute"), ideaId: id }),
+  /** Majed's regulatory check on a team idea (government relations); clears it for the Chairman, or blocks it. */
+  z.object({ action: z.literal("regulatory_review"), ideaId: id, status: z.enum(["CLEARED", "CLEARED_WITH_CONDITIONS", "BLOCKED"]), note: z.string().trim().min(10).max(3000) }),
   z.object({ action: z.literal("recommend"), ideaId: id, agentId: z.string().min(1).max(80), verdict: z.enum(["APPROVE", "CONDITIONAL", "REJECT"]), note: z.string().trim().min(10).max(3000) }),
 ]);
 function failure(error: unknown) {
@@ -47,6 +49,7 @@ export async function POST(req: NextRequest) {
     const idea = body.action === "submit" ? await submitIdeaCritical({ ...body, source: "OWNER" }, tenantId, actor.name)
       : body.action === "study" ? await updateIdeaStudyCritical(body.ideaId, body.study, tenantId, actor.name, body.budgetSAR, body.revision)
         : body.action === "analyze" ? await enrichIdea(body.ideaId, tenantId, actor.name)
+          : body.action === "regulatory_review" ? await recordRegulatoryReviewCritical(body.ideaId, { status: body.status, note: body.note }, tenantId, actor.name)
           : await addRecommendationCritical(body.ideaId, body.agentId, body.verdict, body.note, tenantId, actor.name);
     if (!idea) return NextResponse.json({ ok: false, error: "الفكرة غير موجودة." }, { status: 404 });
     return NextResponse.json({ ok: true, idea });

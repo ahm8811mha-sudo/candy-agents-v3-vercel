@@ -88,7 +88,7 @@ describe("project budget display", () => {
     expect(state.approvedSAR).toBe(0);
     expect(state.label).toContain("نشط");
     expect(state.label).not.toContain("REJECTED");
-    expect(projectBudgetState({ status: "ACTIVE", approval_status: "APPROVED", budget: 800, approved_budget: 800 }).approvedSAR).toBe(800);
+    expect(projectBudgetState({ status: "ACTIVE", approval_status: "APPROVED", budget: 800, approved_budget: 800 }, { id: "od-test" }).approvedSAR).toBe(800);
   });
 });
 

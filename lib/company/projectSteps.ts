@@ -23,6 +23,7 @@ import { getSupabaseAdmin } from "../supabase";
 import { getTenantId } from "../tenant";
 import { awaitingChairman, chairmanActionLabels, chairmanCategory, chairmanCategoryLabels, isEmployeeExecuted, isOwnerConfirmed, isRealWorldTask, REAL_WORLD_AGENT_PROGRESS_CAP, summarizeExecutionHonesty, taskExecutionState, type ChairmanCategory, type TaskExecutionState } from "./executionHonesty";
 import { getAgent } from "./agents";
+import { loadOwnerDecisions, ownerDecisionForProject } from "./projectGovernance";
 import { addDays, addWorkingDays, arDate, daysBetween, riyadhToday } from "./riyadhTime";
 
 const agentName = (id: string) => getAgent(id)?.name || id;
@@ -65,10 +66,13 @@ const EXECUTION_AGENT: Record<string, string> = {
   RISK: "hares",
 };
 
+/** Shown when anyone tries to work on a step the owner cancelled (5/12/2026): it is an archive record. */
+export const CANCELLED_PROJECT_NOTE = "ملغى بأمر المالك 5/12/2026 — بداية جديدة";
+export const CANCELLED_DECISION_ID = "od-2026-12-05-fresh-start";
+export const CANCELLED_STEP_MESSAGE = "ملغى بأمر المالك 5/12/2026 — بداية جديدة. الخطوة أرشيف للقراءة فقط.";
+
 const OPEN = new Set(["TODO", "OPEN", "IN_PROGRESS", "REVIEW", "BLOCKED", "WAITING_FUNDING", "ON_HOLD"]);
 const STUCK = new Set(["BLOCKED", "WAITING_FUNDING", "ON_HOLD"]);
-/** A project in one of these states is closed: out of active lists, counts and escalation. */
-export const CLOSED_PROJECT_STATUS = new Set(["CANCELLED", "ARCHIVED", "CLOSED", "COMPLETED"]);
 
 function meta(task: Pick<StepRow, "metadata">): Record<string, unknown> {
   return task.metadata && typeof task.metadata === "object" ? task.metadata : {};
@@ -410,8 +414,11 @@ export async function projectStepsReport(tenantId = getTenantId(), options: { in
     const key = String(task.project_id || "");
     byProject.set(key, [...(byProject.get(key) || []), task]);
   }
+  const ownerDecisions = await loadOwnerDecisions(tenantId);
   const rows = projects.map((project) => {
     const projectTasks = byProject.get(String(project.id)) || [];
+    const decision = Number(project.approved_budget || 0) > 0 ? ownerDecisionForProject({ id: project.id, approved_budget: project.approved_budget, financial_snapshot: project.financial_snapshot }, ownerDecisions) : null;
+    const budget = projectBudgetState(project, decision);
     const steps = projectTasks.map((task) => stepView(task, today));
     const live = steps.filter((step) => !step.duplicateOf);
     const open = live.filter((step) => OPEN.has(step.status.toUpperCase()));
@@ -421,9 +428,14 @@ export async function projectStepsReport(tenantId = getTenantId(), options: { in
       name: String(project.name || ""),
       status: String(project.status || ""),
       approvalStatus: (project.approval_status as string | null) ?? null,
-      budget: projectBudgetState(project),
+      budget,
       budgetSAR: Number(project.budget || 0) || null,
-      approvedBudgetSAR: Number(project.approved_budget || 0) || 0,
+      /** The owner's recorded decision behind an approved budget (id, who, when, amount); null when there is none. */
+      decision,
+      /** A project cancelled by the owner's order is a read-only archive (the note and decision id are stored on the project row). */
+      archive: String(project.status || "").toUpperCase() === "CANCELLED" ? { readOnly: true, note: CANCELLED_PROJECT_NOTE, decisionId: CANCELLED_DECISION_ID } : null,
+      approvedBudgetSAR: budget.approvedSAR,
+      storedApprovedBudgetSAR: Number(project.approved_budget || 0) || 0,
       /** The same honest progress number the projects board shows. */
       progress: summarizeExecutionHonesty(projectTasks.filter((task) => !isDuplicateStep(task))).honestProgress,
       counts: {
@@ -433,22 +445,20 @@ export async function projectStepsReport(tenantId = getTenantId(), options: { in
         overdue: live.filter((step) => step.overdue).length,
         done: live.filter((step) => ["DONE", "ARCHIVED"].includes(step.status.toUpperCase())).length,
         review: live.filter((step) => step.status.toUpperCase() === "REVIEW").length,
+        cancelled: live.filter((step) => step.status.toUpperCase() === "CANCELLED").length,
         duplicates: steps.length - live.length,
       },
       steps: options.includeOutputs ? steps : steps.map((step) => ({ ...step, output: step.output ? `${step.output.slice(0, 280)}${step.output.length > 280 ? "…" : ""}` : null })),
     };
   });
-  // A closed project (e.g. #7, merged into #5) leaves every active count and
-  // every escalation; it stays readable in the list for the record.
-  const active = rows.filter((row) => !CLOSED_PROJECT_STATUS.has(row.status.toUpperCase()));
   return {
     generatedAt: new Date().toISOString(),
     totals: {
       projects: rows.length,
-      openSteps: active.reduce((sum, row) => sum + row.counts.open, 0),
-      stuckSteps: active.reduce((sum, row) => sum + row.counts.stuck, 0),
-      overdueSteps: active.reduce((sum, row) => sum + row.counts.overdue, 0),
-      stuckProjects: active.filter((row) => row.counts.stuck > 0 || row.counts.overdue > 0).map((row) => ({ id: row.id, number: row.number, name: row.name.slice(0, 120), stuck: row.counts.stuck, overdue: row.counts.overdue })),
+      openSteps: rows.reduce((sum, row) => sum + row.counts.open, 0),
+      stuckSteps: rows.reduce((sum, row) => sum + row.counts.stuck, 0),
+      overdueSteps: rows.reduce((sum, row) => sum + row.counts.overdue, 0),
+      stuckProjects: rows.filter((row) => row.counts.stuck > 0 || row.counts.overdue > 0).map((row) => ({ id: row.id, number: row.number, name: row.name.slice(0, 120), stuck: row.counts.stuck, overdue: row.counts.overdue })),
     },
     projects: rows,
   };
@@ -512,6 +522,8 @@ export async function sweepProjectSteps(options: { tenantId?: string; projectId?
     const status = String(project.status || "").toUpperCase();
     // Closed projects are left alone unless explicitly reactivated.
     if (["CANCELLED", "ARCHIVED", "CLOSED", "COMPLETED"].includes(status) && !options.reactivate) continue;
+    // A project cancelled by the owner's order is an archive: even an explicit reactivate leaves it alone.
+    if (status === "CANCELLED") continue;
     // The scheduled sweep (no projectId) leaves projects rejected before this
     // rule alone; they are reactivated one by one (bridge "reactivate"). A
     // decision taken from now on runs the sweep for its own project.
@@ -676,6 +688,7 @@ export async function deliverStep(agentId: string, input: { taskId: string; outp
   const { data, error } = await client.from("tasks").select("id,project_id,title,status,owner_role,progress_percent,metadata").eq("id", input.taskId).eq("tenant_id", tenantId).maybeSingle();
   if (error) throw error;
   if (!data) throw new Error("الخطوة غير موجودة.");
+  if (String((data as { status?: unknown }).status).toUpperCase() === "CANCELLED") throw new Error(CANCELLED_STEP_MESSAGE);
   const task = data as StepRow;
   const owner = stepAgent(task);
   if (owner !== agentId && !input.master) throw new Error("هذه الخطوة ليست مسندة إليك.");
@@ -747,6 +760,7 @@ export async function approveStep(approverId: string, input: { taskId: string; d
   const { data, error } = await client.from("tasks").select("id,project_id,title,status,owner_role,progress_percent,metadata").eq("id", input.taskId).eq("tenant_id", tenantId).maybeSingle();
   if (error) throw error;
   if (!data) throw new Error("الخطوة غير موجودة.");
+  if (String((data as { status?: unknown }).status).toUpperCase() === "CANCELLED") throw new Error(CANCELLED_STEP_MESSAGE);
   const task = data as StepRow;
   if (isDuplicateStep(task)) throw new Error("هذه الخطوة مدموجة في خطوة أخرى.");
   const { data: project } = task.project_id
@@ -855,6 +869,7 @@ export async function completeStep(agentId: string, input: { taskId: string; evi
   const { data, error } = await client.from("tasks").select("id,project_id,title,description,status,owner_role,progress_percent,metadata").eq("id", input.taskId).eq("tenant_id", tenantId).maybeSingle();
   if (error) throw error;
   if (!data) throw new Error("الخطوة غير موجودة.");
+  if (String((data as { status?: unknown }).status).toUpperCase() === "CANCELLED") throw new Error(CANCELLED_STEP_MESSAGE);
   const task = data as StepRow;
   const owner = stepAgent(task);
   if (owner !== agentId && !input.master) throw new Error("هذه الخطوة ليست مسندة إليك؛ يغلقها مسؤولها فقط.");
@@ -951,6 +966,7 @@ export async function progressStep(agentId: string, input: ProgressInput, tenant
   const { data, error } = await client.from("tasks").select("id,project_id,title,status,owner_role,progress_percent,metadata").eq("id", input.taskId).eq("tenant_id", tenantId).maybeSingle();
   if (error) throw error;
   if (!data) throw new Error("الخطوة غير موجودة.");
+  if (String((data as { status?: unknown }).status).toUpperCase() === "CANCELLED") throw new Error(CANCELLED_STEP_MESSAGE);
   const task = data as StepRow;
   const owner = stepAgent(task);
   if (owner !== agentId && !input.master) throw new Error("هذه الخطوة ليست مسندة إليك.");
@@ -999,6 +1015,7 @@ export async function approveExternalSend(input: { taskId: string; actorId: stri
   const { data, error } = await client.from("tasks").select("id,project_id,title,status,owner_role,progress_percent,metadata").eq("id", input.taskId).eq("tenant_id", tenantId).maybeSingle();
   if (error) throw error;
   if (!data) throw new Error("الخطوة غير موجودة.");
+  if (String((data as { status?: unknown }).status).toUpperCase() === "CANCELLED") throw new Error(CANCELLED_STEP_MESSAGE);
   const task = data as StepRow;
   if (awaitingChairman(task) !== "external_send") throw new Error("هذه الخطوة لا تنتظر اعتماد إرسال خارجي.");
   const metadata = meta(task);
@@ -1031,6 +1048,7 @@ export async function recordExternalReply(agentId: string, input: { taskId: stri
   const { data, error } = await client.from("tasks").select("id,project_id,title,status,owner_role,progress_percent,metadata").eq("id", input.taskId).eq("tenant_id", tenantId).maybeSingle();
   if (error) throw error;
   if (!data) throw new Error("الخطوة غير موجودة.");
+  if (String((data as { status?: unknown }).status).toUpperCase() === "CANCELLED") throw new Error(CANCELLED_STEP_MESSAGE);
   const task = data as StepRow;
   const owner = stepAgent(task);
   if (owner !== agentId && !input.master) throw new Error("هذه الخطوة ليست مسندة إليك.");
@@ -1182,6 +1200,7 @@ export async function updateStepRouting(input: {
   const { data, error } = await client.from("tasks").select("id,status,metadata").eq("id", input.taskId).eq("tenant_id", tenantId).maybeSingle();
   if (error) throw error;
   if (!data) throw new Error("الخطوة غير موجودة.");
+  if (String((data as { status?: unknown }).status).toUpperCase() === "CANCELLED") throw new Error(CANCELLED_STEP_MESSAGE);
   if (input.dueRule && input.dueDate) throw new Error("dueDate وdueRule لا يجتمعان: الموعد إما تاريخ أو مرتبط بحدث.");
   const metadata = meta(data as StepRow);
   const status = String((data as StepRow).status).toUpperCase();
@@ -1245,9 +1264,10 @@ export async function addProjectStep(input: AddStepInput, tenantId = getTenantId
   if (!client) throw new Error("يتطلب قاعدة البيانات.");
   const title = input.title.trim().slice(0, 200);
   if (title.length < 3) throw new Error("عنوان الخطوة قصير.");
-  const { data: project, error } = await client.from("projects").select("id,project_number").eq("id", input.projectId).eq("tenant_id", tenantId).maybeSingle();
+  const { data: project, error } = await client.from("projects").select("id,project_number,status").eq("id", input.projectId).eq("tenant_id", tenantId).maybeSingle();
   if (error) throw error;
   if (!project) throw new Error("المشروع غير موجود.");
+  if (String((project as { status?: unknown }).status).toUpperCase() === "CANCELLED") throw new Error(CANCELLED_STEP_MESSAGE);
   const { data: existing, error: existingError } = await client.from("tasks").select("id,status,metadata").eq("tenant_id", tenantId).eq("project_id", input.projectId).eq("title", title);
   if (existingError) throw existingError;
   const live = ((existing || []) as StepRow[]).find((task) => !isDuplicateStep(task) && String(task.status).toUpperCase() !== "ARCHIVED");
@@ -1308,10 +1328,12 @@ export async function teamStepsOverview(tenantId = getTenantId()) {
 export const TEAM_OVERVIEW_AGENTS = new Set(["sultan", "diwan"]);
 
 export type ProjectBudgetState = {
-  state: "APPROVED" | "NOT_APPROVED" | "PENDING" | "NONE" | "UNVERIFIED";
+  state: "APPROVED" | "NOT_APPROVED" | "PENDING" | "NONE" | "CANCELLED" | "UNBACKED";
   requestedSAR: number;
   approvedSAR: number;
   label: string;
+  /** True when no approved money is claimed, or the claimed money is backed by the owner's recorded decision. */
+  backed: boolean;
 };
 
 const LIVE_PROJECT = new Set(["ACTIVE", "IN_PROGRESS", "OPEN", "RESULTS_READY", "EXECUTING", "PLANNING"]);
@@ -1322,32 +1344,35 @@ const LIVE_PROJECT = new Set(["ACTIVE", "IN_PROGRESS", "OPEN", "RESULTS_READY", 
  * database; showing that as a bare "REJECTED" next to "ACTIVE" read as a
  * contradiction. It is: active, budget not approved, 0 SAR approved.
  */
-export function projectBudgetState(project: { status?: unknown; approval_status?: unknown; approved_budget?: unknown; budget?: unknown; financial_snapshot?: unknown }): ProjectBudgetState {
+export function projectBudgetState(
+  project: { status?: unknown; approval_status?: unknown; approved_budget?: unknown; budget?: unknown },
+  /** The owner's recorded decision for this project. Without it an approved budget above zero is shown as unbacked. */
+  decision?: { id: string } | null,
+): ProjectBudgetState {
   const status = String(project.status || "").toUpperCase();
   const approval = String(project.approval_status || "").toUpperCase();
   const requestedSAR = Number(project.budget || 0) || 0;
   // The approved figure is the stored approved budget only; it never falls back
   // to the requested amount (that fallback showed AUTO-gated projects as funded).
-  const approvedSAR = approval === "APPROVED" ? Number(project.approved_budget || 0) || 0 : 0;
+  const storedSAR = approval === "APPROVED" ? Number(project.approved_budget || 0) || 0 : 0;
   const money = (value: number) => `${Math.round(value).toLocaleString("en-US")} ر.س`;
-  const snapshot = (project.financial_snapshot && typeof project.financial_snapshot === "object" ? project.financial_snapshot : {}) as Record<string, unknown>;
-  const closure = snapshot.closure && typeof snapshot.closure === "object" ? snapshot.closure as Record<string, unknown> : null;
-  if (closure && CLOSED_PROJECT_STATUS.has(status)) {
-    return { state: "NOT_APPROVED", requestedSAR, approvedSAR: 0, label: `المشروع مغلق — الاعتماد أُلغي بقرار رئيس مجلس الإدارة (المعتمد 0 ر.س${requestedSAR ? `، كان المطلوب ${money(requestedSAR)}` : ""})` };
-  }
+  // Cancelled by the owner's order: nothing is approved, whatever the old approval row says.
+  if (status === "CANCELLED") return { state: "CANCELLED", requestedSAR, approvedSAR: 0, backed: true, label: "ملغى بأمر المالك — الميزانية المعتمدة 0 ر.س" };
   if (approval === "APPROVED") {
-    const audit = snapshot.approvalAudit && typeof snapshot.approvalAudit === "object" ? snapshot.approvalAudit as Record<string, unknown> : null;
-    if (audit?.verified === false) return { state: "UNVERIFIED", requestedSAR, approvedSAR, label: `اعتماد غير موثّق: ${money(approvedSAR)} بلا سجل اعتماد من رئيس مجلس الإدارة${typeof audit.note === "string" ? ` — ${audit.note}` : ""}` };
-    return { state: "APPROVED", requestedSAR, approvedSAR, label: `الميزانية معتمدة: ${money(approvedSAR)}` };
-  }
-  if (approval === "PENDING" || approval === "DEFERRED") return { state: "PENDING", requestedSAR, approvedSAR: 0, label: `الميزانية بانتظار الاعتماد (${money(requestedSAR)})` };
-  if (approval === "REJECTED" || approval === "CANCELLED") {
-    if (LIVE_PROJECT.has(status)) {
-      return { state: "NOT_APPROVED", requestedSAR, approvedSAR: 0, label: `المشروع نشط بلا صرف — الميزانية غير معتمدة (المعتمد 0 ر.س${requestedSAR ? `، والمطلوب سابقاً ${money(requestedSAR)} رُفض` : ""})` };
+    // A status or a stored number is not an approval: only the owner's recorded decision is (C-038).
+    if (storedSAR > 0 && !decision) {
+      return { state: "UNBACKED", requestedSAR, approvedSAR: 0, backed: false, label: `موقوف حكمًا: ${money(storedSAR)} مسجّلة معتمدة بلا قرار مسجّل من رئيس مجلس الإدارة (تُعرض 0 ر.س)` };
     }
-    return { state: "NOT_APPROVED", requestedSAR, approvedSAR: 0, label: "الميزانية غير معتمدة" };
+    return { state: "APPROVED", requestedSAR, approvedSAR: storedSAR, backed: true, label: `الميزانية معتمدة: ${money(storedSAR)}` };
   }
-  return { state: "NONE", requestedSAR, approvedSAR: 0, label: requestedSAR ? `ميزانية مقترحة ${money(requestedSAR)} غير معروضة للاعتماد` : "بلا ميزانية (لا صرف)" };
+  if (approval === "PENDING" || approval === "DEFERRED") return { state: "PENDING", requestedSAR, approvedSAR: 0, backed: true, label: `الميزانية بانتظار الاعتماد (${money(requestedSAR)})` };
+  if (approval === "REJECTED") {
+    if (LIVE_PROJECT.has(status)) {
+      return { state: "NOT_APPROVED", requestedSAR, approvedSAR: 0, backed: true, label: `المشروع نشط بلا صرف — الميزانية غير معتمدة (المعتمد 0 ر.س${requestedSAR ? `، والمطلوب سابقاً ${money(requestedSAR)} رُفض` : ""})` };
+    }
+    return { state: "NOT_APPROVED", requestedSAR, approvedSAR: 0, backed: true, label: "الميزانية غير معتمدة" };
+  }
+  return { state: "NONE", requestedSAR, approvedSAR: 0, backed: true, label: requestedSAR ? `ميزانية مقترحة ${money(requestedSAR)} غير معروضة للاعتماد` : "بلا ميزانية (لا صرف)" };
 }
 
 
@@ -1363,6 +1388,7 @@ export async function correctStep(input: { taskId: string; revokeApprovalBy?: st
   const { data, error } = await client.from("tasks").select("id,project_id,title,status,owner_role,progress_percent,metadata").eq("id", input.taskId).eq("tenant_id", tenantId).maybeSingle();
   if (error) throw error;
   if (!data) throw new Error("الخطوة غير موجودة.");
+  if (String((data as { status?: unknown }).status).toUpperCase() === "CANCELLED") throw new Error(CANCELLED_STEP_MESSAGE);
   const task = data as StepRow;
   const metadata = meta(task);
   const now = new Date().toISOString();

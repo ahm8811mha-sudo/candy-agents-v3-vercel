@@ -290,7 +290,7 @@ export function evaluateBusiness(request: string, financials: Financials): Busin
   };
 }
 
-function getApprovalPolicy(budget: number, riskLevel: RiskLevel, profit: number): ApprovalPolicy {
+export function getApprovalPolicy(budget: number, riskLevel: RiskLevel, profit: number): ApprovalPolicy {
   const elevatedRisk = riskLevel === "HIGH" || profit < 0;
   if (budget > 0) {
     return {
@@ -480,4 +480,18 @@ export function buildExecutionBlueprint(request: string, intelligence: BusinessI
     })),
     actions: intelligence.recommendedActions,
   };
+}
+
+/**
+ * The gate is computed on the HIGHEST budget the record carries: the figure in
+ * the request text, or the one the planner adds afterwards (a default of 5,000
+ * or 3,000 when the text names none). Computing it on the text alone gave
+ * project #7 an AUTO gate beside a 5,000 SAR budget. AUTO therefore only ever
+ * means a budget of zero everywhere.
+ */
+export function withEffectiveBudget(intelligence: BusinessIntelligence, plannedBudget: number): BusinessIntelligence {
+  const effective = Math.max(Number(intelligence.requestedBudget) || 0, Number(plannedBudget) || 0);
+  if (effective <= 0) return intelligence;
+  if (intelligence.approval.gate === "OWNER" && intelligence.approval.budget >= effective) return intelligence;
+  return { ...intelligence, approval: getApprovalPolicy(effective, intelligence.riskLevel, 0) };
 }

@@ -67,6 +67,7 @@ export default function OfficeDashboard() {
         <h1 id="ops-title" className={styles.title}>لوحة العمليات</h1>
         <p className={styles.sub}>من سجلات الشركة الفعلية. لا رقم بلا مصدر{data ? ` · آخر تحديث ${timeFmt.format(new Date(data.asOf))} بتوقيت الرياض` : ""}.</p>
       </div>
+      {data?.company?.startDate ? <p className={styles.sub} data-testid="company-start">بداية الشركة: {when(data.company.startDate)} · المشاريع والأفكار السابقة ملغاة بقرار المالك وتبقى أرشيفاً للقراءة فقط.</p> : null}
       <button type="button" className={styles.btn} onClick={() => void load()} disabled={loading}><RefreshCw size={14} aria-hidden /> تحديث</button>
     </header>
     <ul className={styles.legend} aria-label="دليل الألوان">
@@ -87,6 +88,13 @@ export default function OfficeDashboard() {
       </div>
       {!data.history.baselineDate ? <p className={styles.note}>المقارنة الأسبوعية تظهر بعد تراكم سبعة أيام من اللقطات اليومية.</p> : <p className={styles.note}>المقارنة مع لقطة {when(data.history.baselineDate)}.</p>}
 
+      <nav className={styles.shortcuts} aria-label="أقسام لوحة العمليات">
+        <a href="#office-action">يحتاج إجراء منك</a>
+        <a href="#office-stuck">طابور المتعثر</a>
+        <a href="#office-projects">المشاريع وخطواتها</a>
+        <a href="#office-title">غرف المكتب الحي</a>
+      </nav>
+      <div className={styles.queues}>
       {/* 2. Needs action */}
       <section id="office-action" className={styles.panel} aria-labelledby="ops-action">
         <header className={styles.panelHead}><h2 id="ops-action">يحتاج إجراء منك</h2><span className={styles.count}>{num.format(data.needsAction.length)}</span></header>
@@ -111,6 +119,8 @@ export default function OfficeDashboard() {
         </li>)}</ul> : <p className={styles.empty}>لا شيء متعثر.</p>}
       </section>
 
+      </div>
+
       {/* 5. Drill-down */}
       <section id="office-projects" className={styles.panel} aria-labelledby="ops-projects">
         <header className={styles.panelHead}><h2 id="ops-projects">المشاريع وخطواتها</h2><Link className={styles.link} href="/projects">كل المشاريع</Link></header>
@@ -119,7 +129,7 @@ export default function OfficeDashboard() {
             <summary>
               <span className={styles.projTop}><strong>{p.number != null ? `#${p.number} ` : ""}{p.name}</strong><span className={styles.badge + " " + (p.active ? styles.tone_ok : styles.tone_none)}>{p.statusLabel}</span></span>
               <span className={styles.bar} aria-label={`التقدم ${p.progress}%`}><i style={{ width: `${Math.max(0, Math.min(100, p.progress))}%` }} /></span>
-              <span className={styles.muted}>{num.format(p.progress)}% · {num.format(p.counts.done)}/{num.format(p.counts.total)} منجزة{p.counts.overdue ? ` · ${num.format(p.counts.overdue)} متأخرة` : ""}{p.counts.stuck ? ` · ${num.format(p.counts.stuck)} موقوفة` : ""}</span>
+              <span className={styles.muted}>{p.archived ? `${p.archiveNote || "ملغى بأمر المالك"} · أرشيف للقراءة فقط · الميزانية المعتمدة 0 ر.س` : null}{p.archived ? null : `${num.format(p.progress)}% · ${num.format(p.counts.done)}/${num.format(p.counts.total)} منجزة`}{p.archived ? null : p.counts.overdue ? ` · ${num.format(p.counts.overdue)} متأخرة` : ""}{p.counts.stuck ? ` · ${num.format(p.counts.stuck)} موقوفة` : ""}</span>
             </summary>
             <ul className={styles.steps}>{p.steps.map((s) => <li key={s.id} className={toneClass(s.tone)}>
               <i className={`${styles.dot} ${toneClass(s.tone)}`} aria-hidden />

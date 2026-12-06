@@ -7,6 +7,7 @@ import { LayoutDashboard, Building2, ScrollText, Users, Archive, Menu, X, ArrowU
 import OrvantaLogo from "./OrvantaLogo";
 import CommandPalette from "./CommandPalette";
 import SessionControl from "./SessionControl";
+import "./WorkBench.css";
 
 /** Six screens. Everything else is a tool reached from a department room. */
 const primary = [
@@ -62,9 +63,9 @@ export default function AppShell({ children }: { children: ReactNode }) {
     return () => { document.body.style.overflow = ""; window.removeEventListener("keydown", onKey); if (previous?.isConnected) previous.focus(); };
   }, [open]);
   if (authPage) return <>{children}</>;
-  const current = primary.find((item) => item.href === "/" ? pathname === "/" : pathname.startsWith(item.href));
-  const title = current?.label || pageNames.find(([href]) => pathname === href || pathname.startsWith(`${href}/`))?.[1] || "أدوات الشركة";
-  return <div className="shell-root executive-shell">
+  const current = primary.find(({ href }) => pathname === href || (href !== "/" && pathname.startsWith(`${href}/`)));
+  const title = pageNames.find(([href]) => pathname === href || pathname.startsWith(`${href}/`))?.[1] || current?.label || "أدوات الشركة";
+  return <div className="shell-root executive-shell orvanta-workbench-shell">
     <a className="skip-link" href="#main-content">تجاوز إلى المحتوى</a>
     {open ? <button className="executive-backdrop" aria-label="إغلاق قائمة التنقل" onClick={() => setOpen(false)} /> : null}
     <aside ref={panel} className={"shell-sidebar executive-sidebar " + (open ? "open" : "")} aria-label="التنقل الرئيسي">
@@ -76,7 +77,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
       <div className="sidebar-note"><span>القرار موثّق.</span><span>والتنفيذ قابل للتحقق.</span><Link href="/status">جاهزية النظام <ArrowUpLeft size={14} /></Link></div>
       <button className="sidebar-close" onClick={() => setOpen(false)}><X size={17} /> إغلاق القائمة</button>
     </aside>
-    <div className="shell-main"><header className="shell-topbar"><div className="shell-topbar__identity"><button ref={menu} className="shell-menu-btn" aria-label="فتح القائمة" aria-expanded={open} onClick={() => setOpen(!open)}><Menu size={20} /></button><Link href="/" className="topbar-company">أورفانتا <span>/</span></Link><span className="shell-topbar__title">{title}</span></div><div className="shell-topbar__actions"><CommandPalette /><SessionControl /></div></header><div id="main-content" className="shell-content" tabIndex={-1}>{children}</div></div>
+    <div className="shell-main"><header className="shell-topbar"><div className="shell-topbar__identity"><button ref={menu} className="shell-menu-btn" aria-label="فتح القائمة" aria-expanded={open} onClick={() => setOpen(!open)}><Menu size={20} /></button><Link href="/" className="topbar-company">أورفانتا <span>/</span></Link><span className="shell-topbar__title" title={title}>{title}</span></div><div className="shell-topbar__actions"><CommandPalette /><SessionControl /></div></header><div id="main-content" className="shell-content" tabIndex={-1}>{children}</div></div>
     <nav className="mobile-work-nav" aria-label="تنقل سريع">{primary.map(({ href, label, icon: Icon }) => <Link href={href} key={href} aria-current={current?.href === href ? "page" : undefined}><Icon size={18} /><span>{label}</span></Link>)}</nav>
   </div>;
 }

@@ -12,7 +12,10 @@ export const POLICY_DEPARTMENTS: Record<string, string> = {
   opportunities: "الفرص والاستخبارات",
   diwan: "الديوان التنفيذي",
   it: "التقنية والأمن",
+  general: "السياسة العامة للشركة",
 };
+/** Company-wide slots belong to no single department; they are written by the executive office. */
+export const COMPANY_WIDE_POLICIES = ["general"];
 export const isPolicyDepartment = (slug: string) => Object.prototype.hasOwnProperty.call(POLICY_DEPARTMENTS, slug);
 export const policyIdFor = (tenant: string, department: string) => `pol-${tenant}-${department}`;
 

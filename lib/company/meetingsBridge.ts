@@ -20,7 +20,7 @@ export function authorizeEmployee(req: NextRequest, agentKey: string): NextRespo
 }
 
 export function bridgeError(error: unknown): NextResponse {
-  if (error instanceof RuleError) return NextResponse.json({ ok: false, error: error.message }, { status: error.status });
+  if (error instanceof RuleError) return NextResponse.json({ ok: false, error: error.message, unapplied: error.unapplied }, { status: error.status });
   if (error instanceof StorageUnavailableError) return NextResponse.json({ ok: false, error: error.message }, { status: 503 });
   return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "تعذر تنفيذ الطلب." }, { status: 500 });
 }

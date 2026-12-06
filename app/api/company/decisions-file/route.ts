@@ -14,9 +14,7 @@ export async function GET(req: NextRequest) {
   try {
     await hydrateCompany();
     const since = Date.now() - 90 * 86_400_000;
-    // Spend requests, plus the Chairman's own recorded decisions (e.g. closing a project and cancelling its budget).
-    const isChairmanDecision = (a: { metadata?: Record<string, unknown> }) => a.metadata?.kind === "CHAIRMAN_DECISION";
-    const rows = collapseDuplicates(listApprovals().filter((a) => (isMonetarySpend(a.amount) || isChairmanDecision(a)) && !isArchived(a)
+    const rows = collapseDuplicates(listApprovals().filter((a) => isMonetarySpend(a.amount) && !isArchived(a)
       && (a.status === "PENDING" || a.status === "DEFERRED" || Date.parse(a.decidedAt || a.createdAt) >= since)));
     const decisions = rows.map((a) => {
       const chain = readSpendChain(a);
@@ -28,9 +26,6 @@ export async function GET(req: NextRequest) {
         bestOption: best ? { key: best.key, label: best.label, score: best.score, amountSAR: best.amountSAR } : null,
         optionsCount: chain?.optionSet?.length || 0,
         project: projectId ? { id: projectId, href: `/projects?project=${encodeURIComponent(projectId)}` } : null,
-        relatedProjects: (Array.isArray(a.metadata?.relatedProjectIds) ? (a.metadata!.relatedProjectIds as unknown[]).map(String) : projectId ? [projectId] : [])
-          .map((id) => ({ id, href: `/projects?project=${encodeURIComponent(id)}` })),
-        chairmanDecision: isChairmanDecision(a) ? { recommendedBy: String(a.metadata?.recommendedBy || ""), auditRef: String(a.metadata?.auditRef || ""), words: String((a.metadata?.ownerDecision as Record<string, unknown> | undefined)?.words || "") } : null,
         fileHref: `/spend/${encodeURIComponent(a.id)}`,
       };
     }).sort((x, y) => String(y.updatedAt || y.createdAt).localeCompare(String(x.updatedAt || x.createdAt)));

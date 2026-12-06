@@ -8,8 +8,6 @@ type Row = CounterItem & {
   group: "awaiting" | "chain" | "returned" | "decided"; approvalStatus: string; decidedAt: string | null; decisionNote: string | null;
   bestOption: { key: string; label: string; score: number; amountSAR: number } | null; optionsCount: number;
   project: { id: string; href: string } | null; fileHref: string;
-  relatedProjects?: Array<{ id: string; href: string }>;
-  chairmanDecision?: { recommendedBy: string; auditRef: string; words: string } | null;
 };
 const GROUPS: Array<{ key: Row["group"]; label: string; empty: string }> = [
   { key: "awaiting", label: "بانتظار قرارك", empty: "لا قرار ينتظرك الآن." },
@@ -27,6 +25,12 @@ export default function DecisionsFile() {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState("");
   const [tab, setTab] = useState<Row["group"]>("awaiting");
+  const [owner, setOwner] = useState<{ startDate: string | null; items: Array<{ id: string; text: string; decidedOn: string; source: string }> }>({ startDate: null, items: [] });
+  useEffect(() => {
+    fetch("/api/company/owner-decisions", { cache: "no-store" }).then((res) => res.json()).then((json) => {
+      if (json?.ok) setOwner({ startDate: json.companyStartDate || null, items: json.ownerDecisions || [] });
+    }).catch(() => undefined);
+  }, []);
   useEffect(() => {
     fetch("/api/company/decisions-file", { cache: "no-store" }).then(async (res) => {
       const json = await res.json().catch(() => ({}));
@@ -39,6 +43,13 @@ export default function DecisionsFile() {
   const group = GROUPS.find((g) => g.key === tab)!;
   return <main className="ov-page" aria-labelledby="decisions-title">
     <header className="ov-head"><div><h1 id="decisions-title">ملف القرارات</h1><p>كل طلب صرف بتوصيات الأقسام، وخياراته بنسبة الأفضلية، ومشروعه. القرار لك وحدك.</p></div></header>
+    {owner.items.length ? <section className="ov-section" aria-label="قراراتك المسجلة">
+      <h2>قراراتك المسجلة{owner.startDate ? ` · بداية الشركة ${fmt(owner.startDate)}` : ""}</h2>
+      <ul className="ov-list">{owner.items.map((d) => <li key={d.id} className="ov-drill-item">
+        <p className="ov-drill-reason"><b>قرارك:</b> «{d.text}»</p>
+        <div className="ov-drill-meta is-dates"><span>{fmt(d.decidedOn)}</span><span>{d.source}</span></div>
+      </li>)}</ul>
+    </section> : null}
     {error ? <p className="ov-alert" role="alert">{error}</p> : null}
     {!rows && !error ? <p className="ov-empty" role="status">جارٍ القراءة…</p> : null}
     {rows ? <>
@@ -47,9 +58,7 @@ export default function DecisionsFile() {
         {shown.length ? <ul className="ov-list ov-drill-list">{shown.map((r) => <li key={r.id} className="ov-drill-item">
           <div className="ov-drill-top"><strong>{r.title.slice(0, 180)}</strong>{r.amountSAR ? <span className="ov-drill-amount">{num.format(r.amountSAR)} ر.س</span> : null}</div>
           <div className="ov-drill-meta">
-            <span className="ov-tag">{r.chairmanDecision ? "قرار رئيس المجلس" : r.group === "decided" ? STATUS[r.approvalStatus] || r.approvalStatus : r.status}</span>
-            {r.chairmanDecision?.recommendedBy ? <span><b>بتوصية:</b> {r.chairmanDecision.recommendedBy}</span> : null}
-            {r.chairmanDecision?.auditRef ? <span><b>سجل التدقيق:</b> {r.chairmanDecision.auditRef.slice(0, 120)}</span> : null}
+            <span className="ov-tag">{r.group === "decided" ? STATUS[r.approvalStatus] || r.approvalStatus : r.status}</span>
             <span><b>المرحلة:</b> {r.stage}</span>
             {r.holderName && r.group !== "decided" ? <span><b>عند:</b> {r.holderName}</span> : null}
             {r.bestOption ? <span><b>الخيار الأفضل:</b> {r.bestOption.label.slice(0, 80)} ({num.format(r.bestOption.score)}%)</span> : null}
@@ -58,8 +67,7 @@ export default function DecisionsFile() {
           <div className="ov-drill-meta is-dates">
             {r.createdAt ? <span>أُنشئ {fmt(r.createdAt)}</span> : null}
             {r.decidedAt ? <span>القرار {fmt(r.decidedAt)}</span> : null}
-            {r.relatedProjects && r.relatedProjects.length > 1 ? r.relatedProjects.map((p, i) => <Link key={p.id} href={p.href} className="ov-drill-link">المشروع {i + 1}</Link>)
-              : r.project ? <Link href={r.project.href} className="ov-drill-link">المشروع</Link> : <span className="ov-muted">غير مرتبط بمشروع</span>}
+            {r.project ? <Link href={r.project.href} className="ov-drill-link">المشروع</Link> : <span className="ov-muted">غير مرتبط بمشروع</span>}
             <Link href={r.fileHref} className="ov-drill-link">{r.group === "awaiting" ? "افتح وقرّر" : "فتح الملف"}</Link>
           </div>
         </li>)}</ul> : <p className="ov-empty">{group.empty}</p>}

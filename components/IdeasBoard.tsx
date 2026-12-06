@@ -6,7 +6,7 @@ import { Plus, RefreshCw, ArrowUpLeft, ArrowLeft, Search, X, FileText, Check, Lo
 import type { Idea, IdeaStatus } from "@/lib/company/ideas";
 import type { IdeaStudyInput } from "@/lib/company/ideaAssessment";
 
-const statusLabels: Record<IdeaStatus, string> = { UNDER_STUDY: "قيد الدراسة", PENDING_APPROVAL: "بانتظار القرار", APPROVED: "معتمدة", REJECTED: "مرفوضة" };
+const statusLabels: Record<IdeaStatus, string> = { UNDER_STUDY: "قيد الدراسة", PENDING_APPROVAL: "بانتظار القرار", APPROVED: "معتمدة", REJECTED: "مرفوضة", CANCELLED: "ملغاة (أرشيف)" };
 const filters: Array<{ value: IdeaStatus | "ALL"; label: string }> = [{ value: "ALL", label: "كل الملفات" }, ...Object.entries(statusLabels).map(([value, label]) => ({ value: value as IdeaStatus, label }))];
 const number = new Intl.NumberFormat("ar-SA-u-nu-latn", { maximumFractionDigits: 2 });
 const money = (n: number) => number.format(n) + " ر.س";
@@ -89,7 +89,7 @@ export default function IdeasBoard() {
     setSelectedId(idea.id); setEditing(false);
     if (window.matchMedia("(max-width: 900px)").matches) window.requestAnimationFrame(() => detail.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
   }
-  const terminal = selected && ["APPROVED", "REJECTED"].includes(selected.status);
+  const terminal = selected && ["APPROVED", "REJECTED", "CANCELLED"].includes(selected.status);
   return <main className="workspace ideas-workspace">
     <header className="workspace-heading"><div><h1>الفكرة تبدأ بسؤال.</h1><p className="workspace-intro">والقرار يبدأ بدليل. افتح ملفاً، اختبر الفرضية، ثم اعتمد الخطوة التالية.</p></div><button className="primary-btn" onClick={() => setCreating(!creating)} aria-expanded={creating}>{creating ? <X size={17} /> : <Plus size={17} />}{creating ? "إغلاق النموذج" : "فكرة جديدة"}</button></header>
     <div className="workspace-dateline"><span>{loaded ? number.format(ideas.length) + " ملفات مسجلة" : "سجل الأفكار"}</span><div className="inline-actions"><button className="text-action" disabled={busy || loading} onClick={() => void mutate({ action: "generate" }, "تمت مراجعة السجلات.")}>رصد فرصة من بيانات الشركة <ArrowUpLeft size={15} /></button><button className="icon-action" disabled={loading || busy} aria-label="تحديث الأفكار" onClick={() => void load()}><RefreshCw size={16} className={loading ? "spin" : ""} /></button></div></div>

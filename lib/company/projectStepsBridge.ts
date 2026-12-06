@@ -31,9 +31,10 @@ export async function openProjectSpendStep(input: {
   if (!client) throw new Error("يتطلب قاعدة البيانات.");
   const tenantId = getTenantId();
   if (!(input.amountSAR > 0)) throw new Error("المبلغ يجب أن يكون أكبر من صفر.");
-  const { data: project, error } = await client.from("projects").select("id,project_number,name").eq("id", input.projectId).eq("tenant_id", tenantId).maybeSingle();
+  const { data: project, error } = await client.from("projects").select("id,project_number,name,status").eq("id", input.projectId).eq("tenant_id", tenantId).maybeSingle();
   if (error) throw error;
   if (!project) throw new Error("المشروع غير موجود.");
+  if (String((project as { status?: unknown }).status).toUpperCase() === "CANCELLED") throw new Error("ملغى بأمر المالك 5/12/2026 — بداية جديدة. لا يُفتح صرف على مشروع ملغى.");
   await hydrateApprovals();
   const existing = listApprovals().find((item) => item.metadata?.kind === "TASK_FUNDING" && item.metadata?.projectId === input.projectId && (item.status === "PENDING" || item.status === "DEFERRED"));
   if (existing) return { approvalId: existing.id, taskId: String(existing.metadata?.taskId || ""), existing: true };

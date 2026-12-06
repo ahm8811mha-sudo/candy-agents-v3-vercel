@@ -363,6 +363,7 @@ const executionStateClass: Record<TaskExecutionState, string> = {
   INTERNAL_DONE: "done",
   IN_PROGRESS: "running",
   BLOCKED: "running",
+  CANCELLED: "done",
 };
 
 function ProjectExecutionCard({ group, open, onToggle, integrationStatus, executingId, execute, confirmingTaskId, setConfirmingTaskId, afterConfirmation }: {

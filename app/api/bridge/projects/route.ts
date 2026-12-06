@@ -97,30 +97,15 @@ const bodySchema = z.discriminatedUnion("action", [
     priority: z.enum(["LOW", "MEDIUM", "HIGH"]).optional(),
     source: z.string().trim().max(120).optional(),
   }),
-  /**
-   * The Chairman's close-and-merge decision relayed from his words in chat.
-   * Lowers money only (approved budget -> 0); refuses when anything was spent. Dry run unless apply.
-   */
+  /** Owner order 5/12/2026: cancel projects #1-#7, their open steps, pending ideas and spend requests; record the decision and the company start date. Dry run unless apply. */
+  z.object({ action: z.literal("owner_cancel_all"), apply: z.boolean().optional(), relayedBy: z.string().trim().min(2).max(40).optional() }),
+  /** Majed's regulatory check on a team-generated idea (government relations). Clears it for the Chairman or blocks it; sets no budget and approves nothing. */
   z.object({
-    action: z.literal("owner_relayed_close_merge"),
-    projectId: z.string().trim().min(3).max(120),
-    mergeIntoProjectId: z.string().trim().min(3).max(120),
-    ownerWords: z.string().trim().min(3).max(600),
-    relayedBy: z.string().trim().min(2).max(80),
-    recommendedBy: z.string().trim().min(2).max(80),
-    auditRef: z.string().trim().min(5).max(400),
-    note: z.string().trim().max(600).optional(),
-    mapping: z.record(z.string().trim().min(3).max(160), z.string().trim().min(3).max(160)).optional(),
-    apply: z.boolean().optional(),
-  }),
-  /** Flag a project's budget approval as unverified (or verified) on its page; changes no status or money. */
-  z.object({
-    action: z.literal("flag_approval"),
-    projectId: z.string().trim().min(3).max(120),
-    verified: z.boolean(),
-    note: z.string().trim().min(5).max(600),
-    auditRef: z.string().trim().max(400).optional(),
-    by: z.string().trim().min(2).max(80),
+    action: z.literal("idea_regulatory_review"),
+    ideaId: z.string().trim().min(3).max(180),
+    status: z.enum(["CLEARED", "CLEARED_WITH_CONDITIONS", "BLOCKED"]),
+    note: z.string().trim().min(10).max(3000),
+    reviewedBy: z.literal("majed"),
   }),
   z.object({
     action: z.literal("spend_step"),
@@ -143,20 +128,22 @@ export async function POST(req: NextRequest) {
       await hydrateCompany();
       return NextResponse.json({ ok: true, result: await recordRelayedOwnerRejection(body) });
     }
-    if (body.action === "owner_relayed_close_merge") {
-      const { closeAndMergeByOwnerDecision } = await import("@/lib/company/projectGovernance");
-      const result = await closeAndMergeByOwnerDecision(body);
-      return NextResponse.json({ ok: result.ok, result }, { status: result.ok ? 200 : 409 });
-    }
-    if (body.action === "flag_approval") {
-      const { flagProjectApproval } = await import("@/lib/company/projectGovernance");
-      return NextResponse.json({ ok: true, result: await flagProjectApproval(body) });
+    if (body.action === "idea_regulatory_review") {
+      const { recordRegulatoryReviewCritical } = await import("@/lib/company/ideas");
+      const idea = await recordRegulatoryReviewCritical(body.ideaId, { status: body.status, note: body.note }, undefined, "majed");
+      if (!idea) return NextResponse.json({ ok: false, error: "الفكرة غير موجودة." }, { status: 404 });
+      return NextResponse.json({ ok: true, result: { ideaId: idea.id, status: idea.status, regulatoryReview: idea.aggregate?.regulatoryReview } });
     }
     if (body.action === "link_radar_projects") {
       await hydrateCompany();
       const { listApprovals } = await import("@/lib/approvals");
       const { linkRadarRequestsToProjects } = await import("@/lib/company/radarProject");
       return NextResponse.json({ ok: true, result: await linkRadarRequestsToProjects(listApprovals(undefined, { includeArchived: true }) as never) });
+    }
+    if (body.action === "owner_cancel_all") {
+      await hydrateCompany();
+      const { ownerCancelAll } = await import("@/lib/company/ownerCancellation");
+      return NextResponse.json({ ok: true, result: await ownerCancelAll({ apply: body.apply === true, relayedBy: body.relayedBy }) });
     }
     if (body.action === "owner_execution_policy") {
       const result = await migrateOwnerExecutionPolicy({ apply: body.apply === true, actor: "bridge-master", notify: notifyAgent });

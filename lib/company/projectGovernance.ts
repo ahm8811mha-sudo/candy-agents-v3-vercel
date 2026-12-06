@@ -1,15 +1,16 @@
 /**
- * Project governance: the full record trail of a project (read-only), the
- * budget-approval check, and the Chairman's close-and-merge decision.
+ * Project governance (C-038): a project holds an approved budget above zero
+ * only against a recorded owner decision (company_owner_decisions, written by
+ * ownerDecisions.ts, the record #104 introduced), the read-only trail of
+ * everything that mentions a project, and the project-level duplicate check.
  *
- * The close-and-merge path is relayed from the Chairman's own words in chat
- * (like owner_relayed_reject). It can only LOWER money: it cancels an
- * approved budget to 0 and closes the project. It can never approve spend.
+ * Nothing here approves, closes or merges a project. The database enforces the
+ * same rule (20261206000300_owner_decision_budget_gate.sql); this file reads
+ * it, records the owner's decision when he decides on the site, and explains.
  */
 import { getSupabaseAdmin } from "../supabase";
 import { getTenantId } from "../tenant";
-import { summarizeExecutionHonesty } from "./executionHonesty";
-import { isDuplicateStep, stepEvidence, type StepRow } from "./projectSteps";
+import { listOwnerDecisions, recordOwnerDecision, type OwnerDecision } from "./ownerDecisions";
 
 /** Tables that can carry a project's creation, approval, spend and step history. */
 export const TRACE_TABLES = [
@@ -95,198 +96,120 @@ export function spendFromRows(rows: Array<Record<string, unknown>>): number {
   return total;
 }
 
-function normTitle(title: string): string {
-  return title.replace(/^C-\d+\s*·\s*/, "").replace(/[\s\u200f\u200e]+/g, " ").trim();
-}
+/** Decision kinds that can back an approved budget (the same list the database function reads). */
+export const BUDGET_DECISION_KINDS = ["PROJECT_BUDGET_APPROVAL", "IDEA_BUDGET_APPROVAL"] as const;
 
-export type MergedRef = {
-  fromProjectId: string; fromProjectNumber: number | null; fromTaskId: string; fromTitle: string;
-  output: string | null; evidence: { summary: string; links: string[]; files: string[] } | null; sources: string[];
-  decisionId: string; mergedAt: string;
+export type ProjectDecisionProof = {
+  id: string;
+  decidedBy: string;
+  decidedAt: string | null;
+  amountSAR: number;
+  chairman: true;
+  source: string;
 };
 
-/** Pure: plan which source step lands on which target step (explicit mapping first, then same title). */
-export function planMerge(
-  source: Array<Pick<StepRow, "id" | "title" | "status" | "metadata">>,
-  target: Array<Pick<StepRow, "id" | "title" | "status" | "metadata">>,
-  mapping: Record<string, string> = {},
-): Array<{ fromTaskId: string; fromTitle: string; toTaskId: string | null; toTitle: string | null }> {
-  const liveTarget = target.filter((t) => !isDuplicateStep(t) && String(t.status).toUpperCase() !== "ARCHIVED");
-  return source
-    .filter((s) => !isDuplicateStep(s) && String(s.status).toUpperCase() === "DONE")
-    .map((s) => {
-      const mapped = mapping[s.id] ? liveTarget.find((t) => t.id === mapping[s.id]) : undefined;
-      const same = mapped || liveTarget.find((t) => normTitle(String(t.title)) === normTitle(String(s.title)));
-      return { fromTaskId: s.id, fromTitle: String(s.title), toTaskId: same?.id || null, toTitle: same ? String(same.title) : null };
-    });
-}
-
-export type CloseMergeInput = {
-  projectId: string;
-  mergeIntoProjectId: string;
-  ownerWords: string;
-  relayedBy: string;
-  recommendedBy: string;
-  auditRef: string;
-  note?: string;
-  mapping?: Record<string, string>;
-  apply?: boolean;
-};
+type ProjectLike = { id?: unknown; approved_budget?: unknown; financial_snapshot?: unknown };
 
 /**
- * The Chairman's decision, relayed from chat: cancel the project's budget
- * approval (approved 0), close it as merged, and attach its finished steps'
- * outputs to the surviving project. Refuses when any money moved. Never
- * changes the surviving project's statuses, holds or progress.
+ * Pure mirror of orvanta_project_budget_owner_decision: the owner's recorded
+ * decision that covers `amount` for this project (or for the idea it came from).
+ * Nobody else's record counts, whatever it says.
  */
-export async function closeAndMergeByOwnerDecision(input: CloseMergeInput, tenantId = getTenantId()) {
-  const client = getSupabaseAdmin();
-  if (!client) throw new Error("يتطلب قاعدة البيانات.");
-  if (input.projectId === input.mergeIntoProjectId) throw new Error("لا يُدمج المشروع في نفسه.");
-  const { hydrateApprovals, listApprovals, writeApprovalCritical } = await import("../approvals");
-  const { linkedProjectId } = await import("./spendChain");
-  const { appendWorkEvent } = await import("./workEvents");
-  const load = async (id: string) => {
-    const { data, error } = await client.from("projects").select("*").eq("id", id).eq("tenant_id", tenantId).maybeSingle();
-    if (error) throw error;
-    if (!data) throw new Error(`المشروع غير موجود: ${id}`);
-    const { data: tasks, error: taskError } = await client.from("tasks").select("id,project_id,title,status,owner_role,progress_percent,due_date,metadata").eq("project_id", id).eq("tenant_id", tenantId);
-    if (taskError) throw taskError;
-    return { project: data as Record<string, unknown>, tasks: (tasks || []) as StepRow[] };
-  };
-  const from = await load(input.projectId);
-  const into = await load(input.mergeIntoProjectId);
-  const fromNo = (from.project.project_number as number | null) ?? null;
-  const intoNo = (into.project.project_number as number | null) ?? null;
-  const decisionId = `apr-decision-close-${input.projectId}`;
-  const now = new Date().toISOString();
-
-  // 1. Nothing was spent: no approved money request, no ledger/commitment row.
-  await hydrateApprovals();
-  const linked = listApprovals().filter((a) => linkedProjectId(a) === input.projectId || a.id === `apr-execution-${input.projectId}`);
-  const approvedMoney = linked.filter((a) => a.status === "APPROVED" && Number(a.amount || 0) > 0 && a.metadata?.kind === "TASK_FUNDING");
-  const spendRows: Array<{ table: string; rows: number; amountSAR: number }> = [];
-  for (const table of SPEND_TABLES) {
-    const scan = await scanTable(table, [input.projectId], tenantId);
-    if (scan.matched.length) spendRows.push({ table, rows: scan.matched.length, amountSAR: spendFromRows(scan.matched) });
-  }
-  const spentSAR = spendRows.reduce((sum, r) => sum + r.amountSAR, 0);
-  const spendCheck = { approvedFundingRequests: approvedMoney.map((a) => ({ id: a.id, amountSAR: a.amount })), ledgerRows: spendRows, spentSAR, checkedAt: now };
-  if (approvedMoney.length || spentSAR > 0) {
-    return { ok: false as const, error: "يوجد صرف أو طلب تمويل معتمد على المشروع؛ لا يُلغى الاعتماد تلقائياً. يُعرض على رئيس مجلس الإدارة.", spendCheck };
-  }
-
-  // 2. The merge plan.
-  const plan = planMerge(from.tasks, into.tasks, input.mapping || {});
-  const intoProgressBefore = summarizeExecutionHonesty(into.tasks.filter((t) => !isDuplicateStep(t))).honestProgress;
-  const budgetApprovals = linked.filter((a) => a.status === "APPROVED" && Number(a.amount || 0) > 0);
-  const preview = {
-    decisionId, from: { id: input.projectId, number: fromNo, status: from.project.status, approvalStatus: from.project.approval_status, approvedBudget: from.project.approved_budget },
-    into: { id: input.mergeIntoProjectId, number: intoNo, status: into.project.status, progress: intoProgressBefore },
-    budgetApprovalsToCancel: budgetApprovals.map((a) => ({ id: a.id, amountSAR: a.amount, decidedBy: a.decidedBy || null, decidedAt: a.decidedAt || null })),
-    plan, spendCheck,
-  };
-  if (!input.apply) return { ok: true as const, dryRun: true, ...preview };
-
-  const words = input.ownerWords.slice(0, 600);
-  const decisionNote = `قرار رئيس مجلس الإدارة (أحمد) بتوصية ${input.recommendedBy}: إغلاق المشروع #${fromNo ?? "؟"} وإلغاء اعتماد ميزانيته (${Number(from.project.approved_budget || 0).toLocaleString("en-US")} ر.س → 0) ودمج مخرجاته في #${intoNo ?? "؟"}. نصّه: «${words}» (نقله ${input.relayedBy} من محادثة الرئيس). سجل التدقيق: ${input.auditRef}${input.note ? ` — ${input.note.slice(0, 600)}` : ""}`;
-
-  // 3. The decision record, in the decisions file, linked to both projects.
-  const decision = await writeApprovalCritical({
-    id: decisionId, type: "DECISION", title: `قرار رئيس المجلس: إغلاق #${fromNo ?? "؟"} وإلغاء الـ${Number(from.project.approved_budget || from.project.budget || 0).toLocaleString("en-US")} ر.س ودمجه في #${intoNo ?? "؟"}`,
-    detail: decisionNote, amount: 0, requestedRole: "OWNER", status: "APPROVED", createdAt: now, decidedAt: now, decidedBy: "رئيس مجلس الإدارة", note: decisionNote,
-    metadata: {
-      kind: "CHAIRMAN_DECISION", decision: "CLOSE_CANCEL_MERGE", projectId: input.projectId, relatedProjectIds: [input.projectId, input.mergeIntoProjectId],
-      mergeIntoProjectId: input.mergeIntoProjectId, cancelledBudgetSAR: Number(from.project.approved_budget || 0), recommendedBy: input.recommendedBy, auditRef: input.auditRef,
-      ownerDecision: { decision: "CLOSE_CANCEL_MERGE", words, relayedBy: input.relayedBy, at: now, channel: "chat-relay", decider: "رئيس مجلس الإدارة (أحمد)" },
-      spendCheck, noMoney: true,
-    },
+export function ownerDecisionForProject(project: ProjectLike, decisions: OwnerDecision[], amount?: number): ProjectDecisionProof | null {
+  const needed = amount ?? (Number(project.approved_budget || 0) || 0);
+  const snapshot = (project.financial_snapshot && typeof project.financial_snapshot === "object" ? project.financial_snapshot : {}) as Record<string, unknown>;
+  const ideaId = typeof snapshot.ideaId === "string" && snapshot.ideaId ? snapshot.ideaId : null;
+  const found = decisions.find((d) => {
+    if (d.decidedBy.trim().toLowerCase() !== "ahmad") return false;
+    const kind = String(d.effects.kind || "");
+    if (!(BUDGET_DECISION_KINDS as readonly string[]).includes(kind)) return false;
+    const covered = Number(d.effects.amountSAR);
+    if (!Number.isFinite(covered) || covered < needed) return false;
+    return String(d.effects.projectId || "") === String(project.id) || (ideaId !== null && String(d.effects.ideaId || "") === ideaId);
   });
-
-  // 4. Cancel the earlier budget approval(s) of the closed project.
-  const cancelledApprovals: Array<{ id: string; ok: boolean; error?: string }> = [];
-  for (const approval of budgetApprovals) {
-    try {
-      await writeApprovalCritical({ ...approval, status: "REJECTED", note: `أُلغي الاعتماد: ${decisionNote}`.slice(0, 2000), metadata: { ...(approval.metadata || {}), cancellation: { by: "رئيس مجلس الإدارة", decisionId, at: now, previousStatus: "APPROVED", previousDecidedBy: approval.decidedBy || null } } });
-      cancelledApprovals.push({ id: approval.id, ok: true });
-    } catch (error) {
-      cancelledApprovals.push({ id: approval.id, ok: false, error: error instanceof Error ? error.message : "write failed" });
-    }
-  }
-
-  // 5. Close the project: approved budget 0, approval cancelled, status closed.
-  const snapshot = (from.project.financial_snapshot && typeof from.project.financial_snapshot === "object" ? from.project.financial_snapshot : {}) as Record<string, unknown>;
-  const closure = { reason: `دُمج في المشروع #${intoNo ?? "؟"} بقرار رئيس مجلس الإدارة (توصية ${input.recommendedBy})`, mergedIntoProjectId: input.mergeIntoProjectId, mergedIntoProjectNumber: intoNo, decisionId, decidedBy: "رئيس مجلس الإدارة", at: now, previous: { status: from.project.status, approvalStatus: from.project.approval_status, approvedBudget: from.project.approved_budget }, auditRef: input.auditRef };
-  let closedAs: { status: string; approvalStatus: string } | null = null;
-  const closeErrors: string[] = [];
-  for (const [status, approvalStatus] of [["CLOSED", "CANCELLED"], ["CLOSED", "REJECTED"], ["ARCHIVED", "REJECTED"], ["CANCELLED", "REJECTED"]] as const) {
-    const { error } = await client.from("projects").update({
-      status, approval_status: approvalStatus, approved_budget: 0, updated_at: now,
-      financial_snapshot: { ...snapshot, closure, approvalAudit: { verified: false, note: "لا سجل اعتماد من رئيس مجلس الإدارة للـ5,000؛ أُلغي بقراره", at: now, auditRef: input.auditRef } },
-    }).eq("id", input.projectId).eq("tenant_id", tenantId);
-    if (!error) { closedAs = { status, approvalStatus }; break; }
-    closeErrors.push(`${status}/${approvalStatus}: ${error.message}`);
-  }
-  if (!closedAs) return { ok: false as const, error: "تعذر إغلاق المشروع.", closeErrors, decision: decision.id, cancelledApprovals };
-
-  // 6. Attach the finished outputs to the surviving project (metadata only).
-  const intoSnapshotRow = await client.from("projects").select("financial_snapshot").eq("id", input.mergeIntoProjectId).eq("tenant_id", tenantId).maybeSingle();
-  const intoSnapshot = ((intoSnapshotRow.data?.financial_snapshot as Record<string, unknown> | null) || {}) as Record<string, unknown>;
-  const projectLevel: MergedRef[] = Array.isArray(intoSnapshot.mergedFrom) ? [...(intoSnapshot.mergedFrom as MergedRef[])] : [];
-  const merged: Array<{ fromTaskId: string; toTaskId: string | null; where: "step" | "project" ; error?: string }> = [];
-  for (const item of plan) {
-    const task = from.tasks.find((t) => t.id === item.fromTaskId)!;
-    const m = (task.metadata || {}) as Record<string, unknown>;
-    const evidence = stepEvidence(task);
-    const ref: MergedRef = {
-      fromProjectId: input.projectId, fromProjectNumber: fromNo, fromTaskId: task.id, fromTitle: String(task.title),
-      output: typeof m.output === "string" ? m.output.slice(0, 4000) : null,
-      evidence: evidence ? { summary: evidence.summary, links: evidence.links, files: evidence.files } : null,
-      sources: Array.isArray(m.outputSources) ? (m.outputSources as unknown[]).map(String).slice(0, 20) : [],
-      decisionId, mergedAt: now,
-    };
-    let placed = false;
-    if (item.toTaskId) {
-      const target = into.tasks.find((t) => t.id === item.toTaskId)!;
-      const tm = (target.metadata || {}) as Record<string, unknown>;
-      const list = (Array.isArray(tm.mergedFrom) ? tm.mergedFrom as MergedRef[] : []).filter((r) => r.fromTaskId !== task.id);
-      const { error } = await client.from("tasks").update({ metadata: { ...tm, mergedFrom: [...list, ref] } }).eq("id", target.id).eq("tenant_id", tenantId);
-      if (!error) { placed = true; merged.push({ fromTaskId: task.id, toTaskId: target.id, where: "step" }); }
-      else merged.push({ fromTaskId: task.id, toTaskId: target.id, where: "project", error: error.message });
-    }
-    if (!placed) {
-      const idx = projectLevel.findIndex((r) => r.fromTaskId === task.id);
-      if (idx >= 0) projectLevel[idx] = ref; else projectLevel.push(ref);
-      if (!merged.some((x) => x.fromTaskId === task.id)) merged.push({ fromTaskId: task.id, toTaskId: null, where: "project" });
-    }
-  }
-  if (projectLevel.length) {
-    const { error } = await client.from("projects").update({ financial_snapshot: { ...intoSnapshot, mergedFrom: projectLevel } }).eq("id", input.mergeIntoProjectId).eq("tenant_id", tenantId);
-    if (error) throw error;
-  }
-  const after = await load(input.mergeIntoProjectId);
-  const intoProgressAfter = summarizeExecutionHonesty(after.tasks.filter((t) => !isDuplicateStep(t))).honestProgress;
-  const statusChanged = after.tasks.filter((t) => into.tasks.find((b) => b.id === t.id)?.status !== t.status).map((t) => t.id);
-
-  await appendWorkEvent({ entityType: "decision", entityId: input.projectId, actor: "owner", action: "owner_decision", fromState: String(from.project.status), toState: closedAs.status, note: decisionNote, evidence: JSON.stringify({ decisionId, cancelledApprovals, spendCheck }) }).catch(() => undefined);
-  await appendWorkEvent({ entityType: "decision", entityId: input.mergeIntoProjectId, actor: "owner", action: "merged_from", fromState: null, toState: null, note: `دُمجت مخرجات #${fromNo ?? "؟"} (${merged.length} خطوة منجزة) بقرار رئيس مجلس الإدارة ${decisionId}`, evidence: JSON.stringify(merged) }).catch(() => undefined);
-
-  return {
-    ok: true as const, dryRun: false, decisionId: decision.id, closedAs, cancelledApprovals, spendCheck, merged,
-    into: { id: input.mergeIntoProjectId, progressBefore: intoProgressBefore, progressAfter: intoProgressAfter, status: after.project.status, statusChangedSteps: statusChanged },
-  };
+  return found ? { id: found.id, decidedBy: found.decidedBy, decidedAt: found.recordedAt || found.decidedOn, amountSAR: Number(found.effects.amountSAR), chairman: true, source: found.source } : null;
 }
 
-/** Marks a project's approval as unverified (or verified) on its page; never changes status or money. */
-export async function flagProjectApproval(input: { projectId: string; verified: boolean; note: string; auditRef?: string; by: string }, tenantId = getTenantId()) {
+/** Reads the owner's decisions once. An unreadable table reads as none, so every budget shows unbacked (fail closed). */
+export async function loadOwnerDecisions(tenantId = getTenantId()): Promise<OwnerDecision[]> {
+  return listOwnerDecisions(500, tenantId).catch(() => []);
+}
+
+const riyadhDay = (now = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+
+/**
+ * The owner's decision on a budget, written in his name when he approves on the
+ * site (his session, role OWNER). Idempotent by approval id: a retry returns the
+ * stored record. It must exist BEFORE the approved budget is written; the
+ * database refuses the budget otherwise.
+ */
+export async function recordBudgetOwnerDecision(input: {
+  kind: (typeof BUDGET_DECISION_KINDS)[number];
+  approvalId: string;
+  projectId?: string;
+  ideaId?: string;
+  amountSAR: number;
+  title: string;
+  note?: string;
+  sessionName: string;
+}, tenantId = getTenantId()) {
+  if (!(input.amountSAR > 0)) throw new Error("لا يُسجَّل قرار ميزانية بمبلغ صفر.");
+  if (!input.projectId && !input.ideaId) throw new Error("قرار الميزانية يحدد المشروع أو الفكرة.");
+  const amount = Math.round(input.amountSAR * 100) / 100;
+  return recordOwnerDecision({
+    id: `od-budget-${input.approvalId}`.slice(0, 160),
+    text: `اعتمد رئيس مجلس الإدارة ميزانية ${amount.toLocaleString("en-US")} ر.س: ${input.title.slice(0, 200)}${input.note ? ` — ${input.note.slice(0, 300)}` : ""}`,
+    decidedOn: riyadhDay(),
+    source: `مركز القرار في الموقع، جلسة المالك (${input.sessionName.slice(0, 60)})، طلب ${input.approvalId}`,
+    effects: { kind: input.kind, approvalId: input.approvalId, projectId: input.projectId || null, ideaId: input.ideaId || null, amountSAR: amount },
+  }, tenantId);
+}
+
+/** The owner's decision to approve an idea (team ideas cannot be approved without it). */
+export async function recordIdeaOwnerDecision(input: { approvalId: string; ideaId: string; title: string; amountSAR: number; sessionName: string }, tenantId = getTenantId()) {
+  return recordOwnerDecision({
+    id: `od-idea-${input.approvalId}`.slice(0, 160),
+    text: `اعتمد رئيس مجلس الإدارة الفكرة: ${input.title.slice(0, 200)}${input.amountSAR > 0 ? ` بميزانية ${input.amountSAR.toLocaleString("en-US")} ر.س` : " بلا ميزانية"}`,
+    decidedOn: riyadhDay(),
+    source: `مركز القرار في الموقع، جلسة المالك (${input.sessionName.slice(0, 60)})، طلب ${input.approvalId}`,
+    effects: { kind: input.amountSAR > 0 ? "IDEA_BUDGET_APPROVAL" : "IDEA_APPROVAL", approvalId: input.approvalId, ideaId: input.ideaId, amountSAR: input.amountSAR },
+  }, tenantId);
+}
+
+/** Pure: a request or name reduced so two phrasings of the same ask compare equal. */
+export function normalizeProjectText(text: string): string {
+  return String(text || "").normalize("NFKC").toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه")
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+export type DuplicateProject = { id: string; number: number | null; name: string; status: string; approvalStatus: string | null };
+
+/** Pure: the projects whose request or name equals the new one. A cancelled project is an archive and never blocks a fresh start. */
+export function duplicateProjects(request: string, name: string, existing: Array<{ id: string; project_number?: number | null; name?: string | null; request?: string | null; status?: string | null; approval_status?: string | null }>): DuplicateProject[] {
+  const wantRequest = normalizeProjectText(request);
+  const wantName = normalizeProjectText(name);
+  if (!wantRequest && !wantName) return [];
+  return existing
+    .filter((p) => String(p.status || "").toUpperCase() !== "CANCELLED")
+    .filter((p) => (wantRequest && normalizeProjectText(String(p.request || "")) === wantRequest) || (wantName && normalizeProjectText(String(p.name || "")) === wantName))
+    .map((p) => ({ id: p.id, number: p.project_number ?? null, name: String(p.name || ""), status: String(p.status || ""), approvalStatus: p.approval_status ?? null }));
+}
+
+/**
+ * Project-level duplicate check before a project is created. A retry of the
+ * same request (same idempotency key, so the same correlation id) is not a duplicate.
+ */
+export async function findDuplicateProjects(request: string, name: string, options: { tenantId?: string; retryCorrelationId?: string } = {}): Promise<DuplicateProject[]> {
   const client = getSupabaseAdmin();
-  if (!client) throw new Error("يتطلب قاعدة البيانات.");
-  const { data, error } = await client.from("projects").select("id,financial_snapshot").eq("id", input.projectId).eq("tenant_id", tenantId).maybeSingle();
+  if (!client) return [];
+  const tenantId = options.tenantId || getTenantId();
+  if (options.retryCorrelationId) {
+    const { data } = await client.from("workflow_instances").select("id").eq("tenant_id", tenantId).eq("correlation_id", options.retryCorrelationId).limit(1);
+    if (data?.length) return [];
+  }
+  const { data, error } = await client.from("projects").select("id,project_number,name,request,status,approval_status").eq("tenant_id", tenantId).limit(2000);
   if (error) throw error;
-  if (!data) throw new Error("المشروع غير موجود.");
-  const snapshot = ((data.financial_snapshot as Record<string, unknown> | null) || {}) as Record<string, unknown>;
-  const approvalAudit = { verified: input.verified, note: input.note.slice(0, 600), auditRef: input.auditRef || null, by: input.by, at: new Date().toISOString() };
-  const { error: updateError } = await client.from("projects").update({ financial_snapshot: { ...snapshot, approvalAudit } }).eq("id", input.projectId).eq("tenant_id", tenantId);
-  if (updateError) throw updateError;
-  return { projectId: input.projectId, approvalAudit };
+  return duplicateProjects(request, name, (data || []) as Array<{ id: string; project_number?: number | null; name?: string | null; request?: string | null; status?: string | null; approval_status?: string | null }>);
 }

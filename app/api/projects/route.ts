@@ -14,6 +14,7 @@ import { getSupabaseAdmin } from "@/lib/supabase";
 import { requireCompanyContext } from "@/lib/company-os/context";
 import { logError } from "@/lib/logger";
 import { riyadhToday } from "@/lib/company/riyadhTime";
+import { loadOwnerDecisions, ownerDecisionForProject } from "@/lib/company/projectGovernance";
 import { isDuplicateStep, projectBudgetState, readDueRule, stepAgent, stepEvidence, stepWaitingOn } from "@/lib/company/projectSteps";
 import {
   awaitingChairman,
@@ -81,6 +82,7 @@ export async function GET(req: NextRequest) {
       group.push(task); tasksByProject.set(task.project_id, group);
     }
     const today = riyadhToday();
+    const ownerDecisions = await loadOwnerDecisions(tenantId);
 
     const projects = projectRows.map((project: Record<string, unknown>) => {
       // Merged duplicates stay in the database for the audit trail, not on the board.
@@ -94,7 +96,7 @@ export async function GET(req: NextRequest) {
         priority: task.priority || null,
         ownerRole: task.owner_role || null,
         dueDate: task.due_date || null,
-        overdue: Boolean(task.due_date && String(task.due_date).slice(0, 10) < today && taskExecutionState(task) !== "REAL_DONE" && taskExecutionState(task) !== "INTERNAL_DONE"),
+        overdue: Boolean(task.due_date && String(task.status).toUpperCase() !== "CANCELLED" && String(task.due_date).slice(0, 10) < today && taskExecutionState(task) !== "REAL_DONE" && taskExecutionState(task) !== "INTERNAL_DONE"),
         progress: Number(task.progress_percent || 0),
         executionKind: isRealWorldTask(task) ? "REAL_WORLD" : "INTERNAL",
         state: taskExecutionState(task),
@@ -107,7 +109,6 @@ export async function GET(req: NextRequest) {
         acceptanceCriteria: Array.isArray(task.metadata?.acceptanceCriteria) ? (task.metadata.acceptanceCriteria as unknown[]).map(String).slice(0, 20) : [],
         dueRule: readDueRule(task as never),
         preparedMessage: typeof task.metadata?.preparedMessage === "string" ? task.metadata.preparedMessage : null,
-        mergedFrom: Array.isArray(task.metadata?.mergedFrom) ? (task.metadata.mergedFrom as unknown[]).slice(0, 20) : [],
         output: typeof task.metadata?.output === "string" ? task.metadata.output : null,
         outputBy: typeof task.metadata?.outputBy === "string" ? task.metadata.outputBy : null,
         outputAt: typeof task.metadata?.outputAt === "string" ? task.metadata.outputAt : null,
@@ -120,11 +121,13 @@ export async function GET(req: NextRequest) {
         projectNumber: (project.project_number as number | null) ?? null,
         createdAt: (project.created_at as string | null) ?? null,
         budgetSAR: Number(project.budget || project.budget_sar || 0) || null,
-        budget: projectBudgetState({ ...project, budget: project.budget || project.budget_sar }),
-        closure: (project.financial_snapshot as Record<string, unknown> | null)?.closure ?? null,
-        mergedFrom: Array.isArray((project.financial_snapshot as Record<string, unknown> | null)?.mergedFrom) ? ((project.financial_snapshot as Record<string, unknown>).mergedFrom as unknown[]).slice(0, 40) : [],
+        budget: projectBudgetState(
+          { ...project, budget: project.budget || project.budget_sar },
+          Number(project.approved_budget || 0) > 0 ? ownerDecisionForProject({ id: project.id, approved_budget: project.approved_budget, financial_snapshot: project.financial_snapshot }, ownerDecisions) : null,
+        ),
         summary,
         overdueCount: shaped.filter((task) => task.overdue).length,
+        cancelNote: project.cancel_note ? String(project.cancel_note) : null,
         tasks: shaped,
       };
     });
