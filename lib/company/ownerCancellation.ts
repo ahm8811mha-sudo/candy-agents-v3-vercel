@@ -16,7 +16,8 @@ import { getTenantId } from "../tenant";
 import { archiveApprovalCritical, hydrateApprovals, listApprovals, type ApprovalItem } from "../approvals";
 import { isMonetarySpend } from "./spendChain";
 import { CANCELLED_DECISION_ID, CANCELLED_PROJECT_NOTE } from "./projectSteps";
-import { COMPANY_START_KEY, recordOwnerDecision, setSetting } from "./ownerDecisions";
+import { COMPANY_START_KEY, listOwnerDecisions, recordOwnerDecision, setSetting } from "./ownerDecisions";
+import type { OwnerDecisionAuth } from "./ownerDecisionAuth";
 import { appendWorkEvent } from "./workEvents";
 
 export const CANCEL_NOTE = CANCELLED_PROJECT_NOTE;
@@ -47,7 +48,7 @@ type TaskRow = { id: string; project_id: string | null; status: string; progress
 
 const asMeta = (value: unknown): Record<string, unknown> => (value && typeof value === "object" ? (value as Record<string, unknown>) : {});
 
-export async function ownerCancelAll(options: { apply?: boolean; relayedBy?: string } = {}, tenantId = getTenantId()) {
+export async function ownerCancelAll(options: { apply?: boolean; relayedBy?: string; auth?: OwnerDecisionAuth } = {}, tenantId = getTenantId()) {
   const client = getSupabaseAdmin();
   if (!client) throw new Error("يتطلب قاعدة البيانات.");
   const apply = options.apply === true;
@@ -90,11 +91,18 @@ export async function ownerCancelAll(options: { apply?: boolean; relayedBy?: str
   if (!apply) return { applied: false, note: CANCEL_NOTE, plan };
 
   // 1. The decision first, in the owner's name, so every cancelled row can point at it.
-  const { decision, created } = await recordOwnerDecision({
-    id: OWNER_ORDER_ID, text: OWNER_ORDER_TEXT, decidedOn: OWNER_ORDER_DATE, source: OWNER_ORDER_SOURCE, relayedBy: options.relayedBy || "sultan",
-    effects: { cancelProjects: CANCELLED_PROJECT_NUMBERS, cancelPendingIdeas: true, cancelPendingSpendRequests: true, companyStartDate: OWNER_ORDER_DATE, archiveNote: CANCEL_NOTE, deletes: "nothing" },
-  }, tenantId);
-  await setSetting(COMPANY_START_KEY, OWNER_ORDER_DATE, { setBy: "ahmad", note: `قرار ${OWNER_ORDER_ID}` }, tenantId);
+  const existing = (await listOwnerDecisions(20, tenantId)).find((d) => d.id === OWNER_ORDER_ID);
+  const decision = existing
+    ? existing
+    : (options.auth
+      ? (await recordOwnerDecision({
+          id: OWNER_ORDER_ID, text: OWNER_ORDER_TEXT, decidedOn: OWNER_ORDER_DATE, source: OWNER_ORDER_SOURCE, relayedBy: options.relayedBy || "sultan",
+          effects: { cancelProjects: CANCELLED_PROJECT_NUMBERS, cancelPendingIdeas: true, cancelPendingSpendRequests: true, companyStartDate: OWNER_ORDER_DATE, archiveNote: CANCEL_NOTE, deletes: "nothing" },
+          auth: options.auth,
+        }, tenantId)).decision
+      : (() => { throw new Error("يلزم إثبات جلسة رئيس مجلس الإدارة لتسجيل قرار الإلغاء، أو أن يكون القرار مسجّلًا مسبقًا."); })());
+  const created = !existing;
+  await setSetting(COMPANY_START_KEY, OWNER_ORDER_DATE, { setBy: "owner", note: `قرار ${OWNER_ORDER_ID}` }, tenantId);
 
   // 2. Steps, then projects (the database refuses a cancelled project that still holds a budget).
   const result = { actions: 0, projects: [] as Array<{ number: number | null; status: string; approvedBudgetSAR: number; stepsCancelled: number; stepsAlreadyClosed: number }>, ideas: 0, approvals: 0 };
@@ -116,7 +124,7 @@ export async function ownerCancelAll(options: { apply?: boolean; relayedBy?: str
       status: "CANCELLED", approved_budget: 0, approval_status: "CANCELLED", cancelled_at: now, cancelled_by: "owner", cancel_note: CANCEL_NOTE, cancel_decision_id: decision.id, updated_at: now,
     }).eq("id", p.id).eq("tenant_id", tenantId);
     if (error) throw error;
-    await appendWorkEvent({ entityType: "decision", entityId: decision.id, actor: "ahmad", action: "owner_cancel_project", fromState: p.status, toState: "CANCELLED", note: `مشروع #${p.project_number}: ${CANCEL_NOTE}. خطوات أُلغيت: ${cancelled}. الميزانية المعتمدة قبل: ${Number(p.approved_budget || 0)} ر.س، بعد: 0.`, evidence: OWNER_ORDER_TEXT }).catch(() => undefined);
+    await appendWorkEvent({ entityType: "decision", entityId: decision.id, actor: "owner", action: "owner_cancel_project", fromState: p.status, toState: "CANCELLED", note: `مشروع #${p.project_number}: ${CANCEL_NOTE}. خطوات أُلغيت: ${cancelled}. الميزانية المعتمدة قبل: ${Number(p.approved_budget || 0)} ر.س، بعد: 0.`, evidence: OWNER_ORDER_TEXT }).catch(() => undefined);
     result.projects.push({ number: p.project_number, status: "CANCELLED", approvedBudgetSAR: 0, stepsCancelled: cancelled, stepsAlreadyClosed: mine.length - mine.filter(isCancellableStep).length });
   }
 
@@ -136,7 +144,7 @@ export async function ownerCancelAll(options: { apply?: boolean; relayedBy?: str
     await archiveApprovalCritical(item.id, { reason: "owner_cancelled", by: "owner", note: CANCEL_NOTE });
     result.approvals += 1;
   }
-  await appendWorkEvent({ entityType: "decision", entityId: decision.id, actor: "ahmad", action: "owner_cancel_all", fromState: null, toState: "CANCELLED", note: `${CANCEL_NOTE}. مشاريع: ${result.projects.length}، أفكار: ${result.ideas}، طلبات صرف: ${result.approvals}. بداية الشركة: ${OWNER_ORDER_DATE}.`, evidence: OWNER_ORDER_TEXT }).catch(() => undefined);
+  await appendWorkEvent({ entityType: "decision", entityId: decision.id, actor: "owner", action: "owner_cancel_all", fromState: null, toState: "CANCELLED", note: `${CANCEL_NOTE}. مشاريع: ${result.projects.length}، أفكار: ${result.ideas}، طلبات صرف: ${result.approvals}. بداية الشركة: ${OWNER_ORDER_DATE}.`, evidence: OWNER_ORDER_TEXT }).catch(() => undefined);
 
   return { applied: true, note: CANCEL_NOTE, decision: { ...decision, newlyRecorded: created }, companyStartDate: OWNER_ORDER_DATE, plan, result };
 }

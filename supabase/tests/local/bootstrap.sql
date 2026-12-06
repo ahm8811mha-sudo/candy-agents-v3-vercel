@@ -72,6 +72,32 @@ create table public.company_ideas (
   created_at timestamptz not null
 );
 
+-- A slice of the CEO office board so cancellation can cascade to follow-up items (C-038).
+-- workflow_instances exists in production (202607150002) and is referenced
+-- by orvanta_create_execution_bundle via %rowtype; the release-migration list
+-- does not replay that historical file, so the local bootstrap stands in.
+create table if not exists public.workflow_instances (
+  id uuid primary key,
+  tenant_id text,
+  created_at timestamptz default now()
+);
+
+create table if not exists public.ceo_office_items (
+  id text primary key,
+  item_type text not null,
+  title text not null,
+  owner_role text not null,
+  status text not null default 'PENDING',
+  priority text not null default 'MEDIUM',
+  cadence text,
+  due_at timestamptz,
+  notes text,
+  metadata jsonb default '{}'::jsonb,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now(),
+  tenant_id text not null default 'golden-star'
+);
+
 -- Document tables as database/schema.sql and database/policies.sql leave
 -- them: readable, and in storage writable, by the anonymous role. Two are the
 -- shapes production holds that this repository never defined

@@ -57,10 +57,15 @@ begin
     and not exists (select 1 from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e')
     and not (
       has_table_privilege('service_role', c.oid, 'SELECT')
-      and (c.relkind in ('v', 'm') or (
-        has_table_privilege('service_role', c.oid, 'INSERT')
-        and has_table_privilege('service_role', c.oid, 'UPDATE')
-        and has_table_privilege('service_role', c.oid, 'DELETE')))
+      and (
+        -- Owner decisions are append-only through orvanta_record_owner_decision
+        -- (M11): the service key may read them, never insert or edit them.
+        c.relname = 'company_owner_decisions'
+        or c.relkind in ('v', 'm')
+        or (
+          has_table_privilege('service_role', c.oid, 'INSERT')
+          and has_table_privilege('service_role', c.oid, 'UPDATE')
+          and has_table_privilege('service_role', c.oid, 'DELETE')))
     );
   if v_count > 0 then
     raise exception 'client access: the service role lost access to % table(s) or view(s)', v_count;
@@ -71,6 +76,8 @@ begin
   where n.nspname = 'public' and p.prokind = 'f'
     and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
     and p.prorettype <> 'trigger'::regtype
+    -- The HMAC secret is installed by the privileged release job, not by the service key (M11).
+    and p.proname <> 'orvanta_install_owner_decision_secret'
     and not has_function_privilege('service_role', p.oid, 'EXECUTE');
   if v_count > 0 then
     raise exception 'client access: the service role cannot run % function(s) in public', v_count;

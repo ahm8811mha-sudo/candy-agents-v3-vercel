@@ -20,6 +20,23 @@ begin
 end
 $$;
 
+select public.orvanta_install_owner_decision_secret('c038-test-owner-decision-hmac-secret-ok');
+create function pg_temp.record_owner(p_id text, p_tenant text, p_by text, p_text text, p_on date, p_source text, p_effects jsonb) returns void
+language plpgsql set search_path = public, extensions as $h$
+declare
+  v_secret text;
+  v_at text := '2026-12-06T07:00:00.000Z';
+  v_hash text := repeat('ab', 32);
+  v_payload text;
+  v_att text;
+begin
+  select sec.secret into v_secret from orvanta_private.owner_decision_secret sec where sec.k = 'hmac';
+  v_payload := public.orvanta_owner_decision_payload(p_id, p_tenant, p_by, p_on, 'OWNER_DEVICE', v_hash, 'regression/1.0', '203.0.113.10', v_at);
+  v_att := encode(hmac(v_payload::bytea, v_secret::bytea, 'sha256'), 'hex');
+  perform public.orvanta_record_owner_decision(p_id, p_tenant, p_by, p_text, p_on, p_source, null, p_effects, 'OWNER_DEVICE', v_hash, 'regression/1.0', '203.0.113.10', v_at, v_att);
+end
+$h$;
+
 do $$
 declare
   v_tenant text := 'orvanta-owner-gate-regression';
@@ -57,16 +74,13 @@ begin
   perform pg_temp.expect_error(format('update public.projects set approval_status = %L, approved_budget = 5000 where id = %L', 'APPROVED', v_gated), 'PROJECT_BUDGET_APPROVAL_REQUIRED');
 
   -- An owner decision by someone else, for another project, of another kind or below the amount does not count.
-  insert into public.company_owner_decisions (id, tenant_id, decided_by, decision_text, decided_on, source, effects) values
-    ('od-by-sultan', v_tenant, 'sultan', 'x', date '2026-12-06', 't', jsonb_build_object('kind', 'PROJECT_BUDGET_APPROVAL', 'projectId', v_gated::text, 'amountSAR', 5000)),
-    ('od-other-project', v_tenant, 'ahmad', 'x', date '2026-12-06', 't', jsonb_build_object('kind', 'PROJECT_BUDGET_APPROVAL', 'projectId', gen_random_uuid()::text, 'amountSAR', 5000)),
-    ('od-other-kind', v_tenant, 'ahmad', 'x', date '2026-12-06', 't', jsonb_build_object('kind', 'PROJECTS_CANCELLED', 'projectId', v_gated::text, 'amountSAR', 5000)),
-    ('od-too-small', v_tenant, 'ahmad', 'x', date '2026-12-06', 't', jsonb_build_object('kind', 'PROJECT_BUDGET_APPROVAL', 'projectId', v_gated::text, 'amountSAR', 3000));
+  perform pg_temp.record_owner('od-other-project', v_tenant, 'session', 'x', date '2026-12-06', 't', jsonb_build_object('kind', 'PROJECT_BUDGET_APPROVAL', 'projectId', gen_random_uuid()::text, 'amountSAR', 5000));
+  perform pg_temp.record_owner('od-other-kind', v_tenant, 'session', 'x', date '2026-12-06', 't', jsonb_build_object('kind', 'PROJECTS_CANCELLED', 'projectId', v_gated::text, 'amountSAR', 5000));
+  perform pg_temp.record_owner('od-too-small', v_tenant, 'session', 'x', date '2026-12-06', 't', jsonb_build_object('kind', 'PROJECT_BUDGET_APPROVAL', 'projectId', v_gated::text, 'amountSAR', 3000));
   perform pg_temp.expect_error(format('update public.projects set approval_status = %L, approved_budget = 5000 where id = %L', 'APPROVED', v_gated), 'PROJECT_BUDGET_APPROVAL_REQUIRED');
 
   -- The owner's recorded decision for the project that covers the amount releases it, and the change is audited.
-  insert into public.company_owner_decisions (id, tenant_id, decided_by, decision_text, decided_on, source, effects)
-  values ('od-ok', v_tenant, 'ahmad', 'أعتمد 5000', date '2026-12-06', 'test', jsonb_build_object('kind', 'PROJECT_BUDGET_APPROVAL', 'projectId', v_gated::text, 'amountSAR', 5000));
+  perform pg_temp.record_owner('od-ok', v_tenant, 'session', 'أعتمد 5000', date '2026-12-06', 'test', jsonb_build_object('kind', 'PROJECT_BUDGET_APPROVAL', 'projectId', v_gated::text, 'amountSAR', 5000));
   update public.projects set approval_status = 'APPROVED', approved_budget = 5000 where id = v_gated;
   select approved_budget into v_budget from public.projects where id = v_gated;
   if v_budget <> 5000 then raise exception 'the owner decision did not release the budget'; end if;
@@ -107,11 +121,9 @@ begin
 
   -- Not without Ahmad's recorded decision.
   perform pg_temp.expect_error('update public.company_ideas set status = ''APPROVED'' where id = ''idea-t-ok''', 'TEAM_IDEA_OWNER_DECISION_REQUIRED');
-  insert into public.company_owner_decisions (id, tenant_id, decided_by, decision_text, decided_on, source, effects)
-  values ('od-idea-sultan', v_tenant, 'sultan', 'x', date '2026-12-06', 't', jsonb_build_object('kind', 'IDEA_APPROVAL', 'ideaId', 'idea-t-ok'));
+  perform pg_temp.record_owner('od-idea-wrong', v_tenant, 'session', 'x', date '2026-12-06', 't', jsonb_build_object('kind', 'IDEA_APPROVAL', 'ideaId', 'idea-other'));
   perform pg_temp.expect_error('update public.company_ideas set status = ''APPROVED'' where id = ''idea-t-ok''', 'TEAM_IDEA_OWNER_DECISION_REQUIRED');
-  insert into public.company_owner_decisions (id, tenant_id, decided_by, decision_text, decided_on, source, effects)
-  values ('od-idea-ahmad', v_tenant, 'ahmad', 'أعتمد الفكرة', date '2026-12-06', 't', jsonb_build_object('kind', 'IDEA_APPROVAL', 'ideaId', 'idea-t-ok'));
+  perform pg_temp.record_owner('od-idea-ok', v_tenant, 'session', 'أعتمد الفكرة', date '2026-12-06', 't', jsonb_build_object('kind', 'IDEA_APPROVAL', 'ideaId', 'idea-t-ok'));
   update public.company_ideas set status = 'APPROVED' where id = 'idea-t-ok';
 
   -- Ideas the owner submits himself are not touched by the team-idea rule.
@@ -198,11 +210,10 @@ declare
 begin
   insert into public.projects (id, tenant_id, name, request, status, budget, approved_budget, approval_status)
   values (v_id, v_tenant, 'Backed', 'x', 'ACTIVE', 1500, 0, 'PENDING');
-  insert into public.company_owner_decisions (id, tenant_id, decided_by, decision_text, decided_on, source, effects)
-  values ('od-t3-ahmad', v_tenant, 'ahmad', 'أعتمد 1500', date '2026-12-06', 't', jsonb_build_object('kind', 'PROJECT_BUDGET_APPROVAL', 'projectId', v_id::text, 'amountSAR', 1500));
+  perform pg_temp.record_owner('od-t3-ok', v_tenant, 'session', 'أعتمد 1500', date '2026-12-06', 't', jsonb_build_object('kind', 'PROJECT_BUDGET_APPROVAL', 'projectId', v_id::text, 'amountSAR', 1500));
   update public.projects set approval_status = 'APPROVED', approved_budget = 1500 where id = v_id;
   select owner_decision_id into v_got from public.projects where id = v_id;
-  if v_got is distinct from 'od-t3-ahmad' then raise exception 'T3: owner_decision_id must hold the backing decision, got %', v_got; end if;
+  if v_got is distinct from 'od-t3-ok' then raise exception 'T3: owner_decision_id must hold the backing decision, got %', v_got; end if;
 end
 $$;
 

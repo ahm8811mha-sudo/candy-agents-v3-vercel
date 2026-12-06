@@ -7,18 +7,20 @@ import { canRoleApprove } from "./governance";
 import { withEffectiveBudget, evaluateBusiness } from "../businessBrain";
 import type { OwnerDecision } from "./ownerDecisions";
 
+const verified = { authMethod: "OWNER_DEVICE" as const, sessionIdHash: "a".repeat(64), userAgent: "test", ipAddress: "203.0.113.10", authenticatedAt: "2026-12-06T07:00:00.000Z", authLegacy: false };
 const decision = (over: Partial<OwnerDecision> & { effects?: Record<string, unknown> } = {}): OwnerDecision => ({
-  id: "od-budget-apr-1", decidedBy: "ahmad", text: "اعتمدت", decidedOn: "2026-12-06", source: "site", relayedBy: null, recordedAt: "2026-12-06T07:00:00Z",
-  effects: { kind: "PROJECT_BUDGET_APPROVAL", projectId: "p-1", amountSAR: 5000 }, ...over,
+  id: "od-budget-apr-1", decidedBy: "أحمد ناصر الأحمد", text: "اعتمدت", decidedOn: "2026-12-06", source: "site", relayedBy: null, recordedAt: "2026-12-06T07:00:00Z",
+  effects: { kind: "PROJECT_BUDGET_APPROVAL", projectId: "p-1", amountSAR: 5000 }, ...verified, ...over,
 });
 const project = { id: "p-1", approved_budget: 5000, financial_snapshot: {} };
 
 describe("an approved budget needs the owner's recorded decision", () => {
   it("finds the owner's decision for the project that covers the amount", () => {
-    expect(ownerDecisionForProject(project, [decision()])).toMatchObject({ id: "od-budget-apr-1", decidedBy: "ahmad", amountSAR: 5000, chairman: true });
+    expect(ownerDecisionForProject(project, [decision()])).toMatchObject({ id: "od-budget-apr-1", decidedBy: "أحمد ناصر الأحمد", amountSAR: 5000, chairman: true });
   });
   it("ignores a decision by anyone else, for another project, of another kind, or below the amount", () => {
-    expect(ownerDecisionForProject(project, [decision({ decidedBy: "sultan" })])).toBeNull();
+    expect(ownerDecisionForProject(project, [decision({ authLegacy: true, authMethod: "LEGACY", sessionIdHash: null })])).toBeNull();
+    expect(ownerDecisionForProject(project, [decision({ sessionIdHash: null })])).toBeNull();
     expect(ownerDecisionForProject(project, [decision({ effects: { kind: "PROJECT_BUDGET_APPROVAL", projectId: "p-2", amountSAR: 5000 } })])).toBeNull();
     expect(ownerDecisionForProject(project, [decision({ effects: { kind: "PROJECTS_CANCELLED", projectId: "p-1", amountSAR: 5000 } })])).toBeNull();
     expect(ownerDecisionForProject(project, [decision({ effects: { kind: "PROJECT_BUDGET_APPROVAL", projectId: "p-1", amountSAR: 3000 } })])).toBeNull();

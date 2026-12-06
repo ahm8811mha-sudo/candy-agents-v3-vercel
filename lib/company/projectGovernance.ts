@@ -11,6 +11,7 @@
 import { getSupabaseAdmin } from "../supabase";
 import { getTenantId } from "../tenant";
 import { listOwnerDecisions, recordOwnerDecision, type OwnerDecision } from "./ownerDecisions";
+import { isVerifiedOwnerDecision, type OwnerDecisionAuth } from "./ownerDecisionAuth";
 
 /** Tables that can carry a project's creation, approval, spend and step history. */
 export const TRACE_TABLES = [
@@ -120,7 +121,7 @@ export function ownerDecisionForProject(project: ProjectLike, decisions: OwnerDe
   const snapshot = (project.financial_snapshot && typeof project.financial_snapshot === "object" ? project.financial_snapshot : {}) as Record<string, unknown>;
   const ideaId = typeof snapshot.ideaId === "string" && snapshot.ideaId ? snapshot.ideaId : null;
   const found = decisions.find((d) => {
-    if (d.decidedBy.trim().toLowerCase() !== "ahmad") return false;
+    if (!isVerifiedOwnerDecision(d)) return false;
     const kind = String(d.effects.kind || "");
     if (!(BUDGET_DECISION_KINDS as readonly string[]).includes(kind)) return false;
     const covered = Number(d.effects.amountSAR);
@@ -152,6 +153,7 @@ export async function recordBudgetOwnerDecision(input: {
   title: string;
   note?: string;
   sessionName: string;
+  auth: OwnerDecisionAuth;
 }, tenantId = getTenantId()) {
   if (!(input.amountSAR > 0)) throw new Error("لا يُسجَّل قرار ميزانية بمبلغ صفر.");
   if (!input.projectId && !input.ideaId) throw new Error("قرار الميزانية يحدد المشروع أو الفكرة.");
@@ -162,17 +164,19 @@ export async function recordBudgetOwnerDecision(input: {
     decidedOn: riyadhDay(),
     source: `مركز القرار في الموقع، جلسة المالك (${input.sessionName.slice(0, 60)})، طلب ${input.approvalId}`,
     effects: { kind: input.kind, approvalId: input.approvalId, projectId: input.projectId || null, ideaId: input.ideaId || null, amountSAR: amount },
+    auth: input.auth,
   }, tenantId);
 }
 
 /** The owner's decision to approve an idea (team ideas cannot be approved without it). */
-export async function recordIdeaOwnerDecision(input: { approvalId: string; ideaId: string; title: string; amountSAR: number; sessionName: string }, tenantId = getTenantId()) {
+export async function recordIdeaOwnerDecision(input: { approvalId: string; ideaId: string; title: string; amountSAR: number; sessionName: string; auth: OwnerDecisionAuth }, tenantId = getTenantId()) {
   return recordOwnerDecision({
     id: `od-idea-${input.approvalId}`.slice(0, 160),
     text: `اعتمد رئيس مجلس الإدارة الفكرة: ${input.title.slice(0, 200)}${input.amountSAR > 0 ? ` بميزانية ${input.amountSAR.toLocaleString("en-US")} ر.س` : " بلا ميزانية"}`,
     decidedOn: riyadhDay(),
     source: `مركز القرار في الموقع، جلسة المالك (${input.sessionName.slice(0, 60)})، طلب ${input.approvalId}`,
     effects: { kind: input.amountSAR > 0 ? "IDEA_BUDGET_APPROVAL" : "IDEA_APPROVAL", approvalId: input.approvalId, ideaId: input.ideaId, amountSAR: input.amountSAR },
+    auth: input.auth,
   }, tenantId);
 }
 
