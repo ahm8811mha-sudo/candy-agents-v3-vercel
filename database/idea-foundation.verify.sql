@@ -10,7 +10,7 @@ declare
 begin
   v_input := jsonb_build_object('id',v_id,'title','اختبار معاملات مؤقت','hypothesis','بيانات اختبار معزولة ترجع بالكامل عند التراجع',
     'budget_sar',1000,'horizon_days',14,'source','OWNER','proposed_by','test','proposed_by_name','اختبار',
-    'status','UNDER_STUDY','tier','T1','tier_label','CEO','recommendations','[]'::jsonb,'aggregate',
+    'status','UNDER_STUDY','tier','T2','tier_label','OWNER','recommendations','[]'::jsonb,'aggregate',
     '{"summary":"اختبار","assessment":{"version":2,"readyForDecision":false}}'::jsonb,'created_at',now());
   v_result := public.orvanta_save_idea('golden-star',v_input,'verification',null);
   if v_result#>>'{idea,status}' <> 'UNDER_STUDY' or v_result->>'approval' is not null then raise exception 'TEST_INCOMPLETE_GATE'; end if;

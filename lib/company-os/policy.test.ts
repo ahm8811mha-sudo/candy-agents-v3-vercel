@@ -58,9 +58,21 @@ describe("company policy engine", () => {
       actor,
       operation: "EXECUTE_EXTERNAL_ACTION",
       evidenceCount: 1,
-      commitmentSAR: 100,
+      commitmentSAR: 0,
     });
     expect(decision.riskLevel).toBe("LOW");
     expect(decision.allowed).toBe(true);
+  });
+
+  it("never lets an agent execute any positive spend on its own", () => {
+    const decision = evaluateCompanyPolicy({
+      tenantId: "tenant-a",
+      actor,
+      operation: "EXECUTE_EXTERNAL_ACTION",
+      evidenceCount: 1,
+      commitmentSAR: 100,
+    });
+    expect(decision.riskLevel).toBe("HIGH");
+    expect(decision.allowed).toBe(false);
   });
 });

@@ -14,7 +14,6 @@ import { hasPermission, isAuthEnabled } from "../auth";
 /** Minimum role required to sign off each tier. */
 const TIER_MIN_ROLE: Record<string, UserRole> = {
   T0: "MANAGER",
-  T1: "ADMIN",
   T2: "ADMIN",
   T3: "ADMIN",
 };

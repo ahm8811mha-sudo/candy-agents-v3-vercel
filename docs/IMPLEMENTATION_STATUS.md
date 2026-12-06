@@ -11,7 +11,7 @@
 | Approval → Execution | اعتماد `IDEA` يحوّل الفكرة إلى مشروع + مهام + KPIs + Actions + Memory + Audit | `lib/company/ideaExecution.ts`, `app/api/approvals/decisions/route.ts` |
 | Action Queue | إضافة قائمة أفعال تنفيذية بحالات واضحة وتحكم في الانتقال بين الحالات | `lib/company/actionQueue.ts`, `app/api/company/actions/route.ts`, `components/ActionQueuePanel.tsx` |
 | Evidence Contract | كل توصية تشغيلية تحمل confidence + assumptions + evidence + blockedBy | `lib/businessBrain.ts`, `lib/businessBrain.test.ts` |
-| Governance thresholds | مواءمة بوابات الميزانية مع منطق T0/T1/Owner/Risk بدل حدود مالية متضاربة | `lib/businessBrain.ts` |
+| Governance thresholds | مواءمة بوابات الميزانية مع منطق T0 (صفر)/Owner/Risk بدل حدود مالية متضاربة | `lib/businessBrain.ts` |
 | Financial source of truth | جعل Ledger مصدر المالية الرسمي بدل جدول transactions | `lib/accountingSystem.ts`, `lib/company/ledger.ts` |
 | Production Supabase security | منع استخدام anon key في server writes والاكتفاء بـ service role | `lib/supabase.ts` |
 | Production readiness | إضافة فحص جاهزية الإنتاج في `/api/health` | `lib/company/productionReadiness.ts`, `app/api/health/route.ts` |

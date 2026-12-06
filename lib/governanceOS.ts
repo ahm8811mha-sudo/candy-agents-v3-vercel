@@ -128,7 +128,7 @@ export async function logDecision(input: AuditInput): Promise<AuditEntry> {
 /**
  * Gate an enterprise action through the SAME authority matrix and decision
  * center as everything else. HIGH risk always escalates to the owner inbox,
- * regardless of amount; otherwise T0 executes immediately and T1+ waits for
+ * regardless of amount; otherwise T0 (zero amount) executes immediately and any positive amount waits for
  * sign-off in company_approvals.
  */
 export async function evaluateGovernedAction(action: GovernedAction) {

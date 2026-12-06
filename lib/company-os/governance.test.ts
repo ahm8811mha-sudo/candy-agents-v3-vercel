@@ -2,14 +2,16 @@ import { describe, expect, it } from "vitest";
 import { approvalRoute, classifyRisk, mayAutoExecute, validateDecisionSeparation } from "./governance";
 
 describe("company OS governance", () => {
-  it("classifies reversible low-cost work as LOW", () => {
-    expect(classifyRisk({ commitmentSAR: 3_000 })).toBe("LOW");
+  it("classifies zero-spend reversible work as LOW and any spend as HIGH", () => {
+    expect(classifyRisk({ commitmentSAR: 0 })).toBe("LOW");
+    expect(classifyRisk({ commitmentSAR: 3_000 })).toBe("HIGH");
+    expect(classifyRisk({ commitmentSAR: 1 })).toBe("HIGH");
     expect(mayAutoExecute("LOW", 3_000)).toBe(false);
     expect(mayAutoExecute("LOW", 0)).toBe(true);
   });
 
   it("raises customer-facing work to MEDIUM", () => {
-    expect(classifyRisk({ customerFacing: true, commitmentSAR: 2_000 })).toBe("MEDIUM");
+    expect(classifyRisk({ customerFacing: true, commitmentSAR: 0 })).toBe("MEDIUM");
     expect(approvalRoute("MEDIUM")).toEqual(["CEO"]);
   });
 

@@ -18,6 +18,7 @@
     "20261205000100_owner_execution_policy.sql",
     "20261205000200_meetings_and_policies.sql",
     "20261206000100_owner_cancel_fresh_start.sql",
+    "20261206000200_zero_agent_authority_limits.sql",
     "20261206000300_owner_decision_budget_gate.sql"
   ],
   "suites": [
