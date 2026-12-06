@@ -94,25 +94,25 @@ declare
   v_owner text := 'أحمد ناصر الأحمد';
 begin
   insert into public.financial_transactions (id, opportunity_id, type, amount, description, status, tenant_id)
-  values ('fin-pending', 'opp-1', 'BUDGET', 5000, 'pending request', 'PENDING', v_tenant);
+  values ('fin-pending', null, 'BUDGET', 5000, 'pending request', 'PENDING', v_tenant);
   -- Default status is PENDING.
   insert into public.financial_transactions (id, opportunity_id, type, amount, description, tenant_id)
-  values ('fin-default', 'opp-1', 'BUDGET', 100, 'default status', v_tenant);
+  values ('fin-default', null, 'BUDGET', 100, 'default status', v_tenant);
   if (select status from public.financial_transactions where id = 'fin-default') <> 'PENDING' then
     raise exception 'default status is not PENDING';
   end if;
 
   perform pg_temp.expect_error(
     $q$insert into public.financial_transactions (id, opportunity_id, type, amount, description, status, tenant_id)
-       values ('fin-bad-1', 'opp-1', 'BUDGET', 5000, 'x', 'APPROVED', 'orvanta-c043')$q$,
+       values ('fin-bad-1', null, 'BUDGET', 5000, 'x', 'APPROVED', 'orvanta-c043')$q$,
     'FINANCIAL_APPROVAL_REQUIRED');
   perform pg_temp.expect_error(
     $q$insert into public.financial_transactions (id, opportunity_id, type, amount, description, status, tenant_id, approved_by)
-       values ('fin-bad-2', 'opp-1', 'BUDGET', 5000, 'x', 'APPROVED', 'orvanta-c043', 'أحمد ناصر الأحمد')$q$,
+       values ('fin-bad-2', null, 'BUDGET', 5000, 'x', 'APPROVED', 'orvanta-c043', 'أحمد ناصر الأحمد')$q$,
     'FINANCIAL_APPROVAL_REQUIRED');
   perform pg_temp.expect_error(
     $q$insert into public.financial_transactions (id, opportunity_id, type, amount, description, status, tenant_id, approved_by, owner_decision_id)
-       values ('fin-bad-3', 'opp-1', 'BUDGET', 5000, 'x', 'APPROVED', 'orvanta-c043', 'أحمد ناصر الأحمد', 'od-does-not-exist')$q$,
+       values ('fin-bad-3', null, 'BUDGET', 5000, 'x', 'APPROVED', 'orvanta-c043', 'أحمد ناصر الأحمد', 'od-does-not-exist')$q$,
     'FINANCIAL_APPROVAL_DECISION_INVALID');
   perform pg_temp.expect_error(
     $q$update public.financial_transactions set status = 'APPROVED' where id = 'fin-pending'$q$,
@@ -123,23 +123,23 @@ begin
 
   perform pg_temp.expect_error(
     $q$insert into public.financial_transactions (id, opportunity_id, type, amount, description, status, tenant_id, approved_by, owner_decision_id)
-       values ('fin-bad-4', 'opp-1', 'BUDGET', 5001, 'x', 'APPROVED', 'orvanta-c043', 'أحمد ناصر الأحمد', 'od-fin-5000')$q$,
+       values ('fin-bad-4', null, 'BUDGET', 5001, 'x', 'APPROVED', 'orvanta-c043', 'أحمد ناصر الأحمد', 'od-fin-5000')$q$,
     'FINANCIAL_APPROVAL_AMOUNT');
   perform pg_temp.expect_error(
     $q$insert into public.financial_transactions (id, opportunity_id, type, amount, description, status, tenant_id, approved_by, owner_decision_id)
-       values ('fin-bad-5', 'opp-1', 'BUDGET', 10, 'x', 'APPROVED', 'orvanta-c043', 'أحمد ناصر الأحمد', 'od-fin-noamount')$q$,
+       values ('fin-bad-5', null, 'BUDGET', 10, 'x', 'APPROVED', 'orvanta-c043', 'أحمد ناصر الأحمد', 'od-fin-noamount')$q$,
     'FINANCIAL_APPROVAL_AMOUNT');
   perform pg_temp.expect_error(
     $q$insert into public.financial_transactions (id, opportunity_id, type, amount, description, status, tenant_id, approved_by, owner_decision_id)
-       values ('fin-bad-6', 'opp-1', 'BUDGET', 100, 'x', 'APPROVED', 'orvanta-c043', 'someone else', 'od-fin-5000')$q$,
+       values ('fin-bad-6', null, 'BUDGET', 100, 'x', 'APPROVED', 'orvanta-c043', 'someone else', 'od-fin-5000')$q$,
     'FINANCIAL_APPROVAL_DECISION_INVALID');
   perform pg_temp.expect_error(
     $q$insert into public.financial_transactions (id, opportunity_id, type, amount, description, status, tenant_id, approved_by, owner_decision_id)
-       values ('fin-bad-7', 'opp-1', 'BUDGET', 100, 'x', 'APPROVED', 'other-tenant', 'أحمد ناصر الأحمد', 'od-fin-5000')$q$,
+       values ('fin-bad-7', null, 'BUDGET', 100, 'x', 'APPROVED', 'other-tenant', 'أحمد ناصر الأحمد', 'od-fin-5000')$q$,
     'FINANCIAL_APPROVAL_DECISION_INVALID');
   perform pg_temp.expect_error(
     $q$insert into public.financial_transactions (id, opportunity_id, type, amount, description, status, tenant_id, approved_by, owner_decision_id, duplicate_of)
-       values ('fin-bad-8', 'opp-1', 'BUDGET', 100, 'x', 'APPROVED', 'orvanta-c043', 'أحمد ناصر الأحمد', 'od-fin-5000', 'fin-pending')$q$,
+       values ('fin-bad-8', null, 'BUDGET', 100, 'x', 'APPROVED', 'orvanta-c043', 'أحمد ناصر الأحمد', 'od-fin-5000', 'fin-pending')$q$,
     'FINANCIAL_APPROVAL_DUPLICATE');
 
   -- A legacy-labelled decision cannot even be inserted, so it can never back money.
@@ -155,7 +155,7 @@ $$;
 do $$
 begin
   insert into public.financial_transactions (id, opportunity_id, type, amount, description, status, tenant_id, approved_by, owner_decision_id)
-  values ('fin-ok', 'opp-1', 'BUDGET', 5000, 'covered', 'APPROVED', 'orvanta-c043', 'أحمد ناصر الأحمد', 'od-fin-5000');
+  values ('fin-ok', null, 'BUDGET', 5000, 'covered', 'APPROVED', 'orvanta-c043', 'أحمد ناصر الأحمد', 'od-fin-5000');
   -- Once approved, a row that keeps its amount can be edited (a note) without a second decision;
   -- raising the amount needs the decision to cover it.
   update public.financial_transactions set description = 'covered, edited' where id = 'fin-ok';
@@ -163,7 +163,8 @@ begin
 end
 $$;
 
--- The six analysis rows: approved with no approver (as the old route wrote them), then marked.
+-- Six analysis rows (ids prefixed c043t- so the run cannot meet real rows): approved with no approver, as the old
+-- route wrote them, then marked. Everything here is rolled back.
 do $$
 declare
   v_marked integer;
@@ -172,28 +173,28 @@ declare
 begin
   alter table public.financial_transactions disable trigger orvanta_guard_financial_transaction_approval;
   insert into public.financial_transactions (id, opportunity_id, type, amount, description, status, tenant_id, created_at) values
-    ('fin-1782290099580-bbcdx', 'o1', 'BUDGET', 30000, 'ميزانية التحليل والاختبار', 'APPROVED', 'golden-star', '2026-06-24 10:00+00'),
-    ('fin-1782384036972-1lezr', 'o2', 'BUDGET', 50000, 'ميزانية التحليل والاختبار', 'APPROVED', 'golden-star', '2026-06-25 10:00+00'),
-    ('fin-1782434303375-p20zg', 'o3', 'BUDGET', 5000, 'ميزانية التحليل والاختبار', 'APPROVED', 'golden-star', '2026-06-26 10:00+00'),
-    ('fin-1784187374802-k5vu8', 'o4', 'BUDGET', 5000, 'ميزانية التحليل والاختبار', 'APPROVED', 'golden-star', '2026-07-16 10:00+00'),
-    ('fin-1784201728499-usn4v', 'o5', 'BUDGET', 1500, 'ميزانية التحليل والاختبار', 'APPROVED', 'golden-star', '2026-07-16 14:00:00+00'),
-    ('fin-1784201755120-6o9gp', 'o6', 'BUDGET', 1500, 'ميزانية التحليل والاختبار', 'APPROVED', 'golden-star', '2026-07-16 14:00:27+00'),
-    ('fin-unrelated-old', 'o7', 'BUDGET', 700, 'untouched', 'APPROVED', 'golden-star', '2026-06-01 10:00+00');
+    ('c043t-1', null, 'BUDGET', 30000, 'ميزانية التحليل والاختبار', 'APPROVED', 'golden-star', '2026-06-24 10:00+00'),
+    ('c043t-2', null, 'BUDGET', 50000, 'ميزانية التحليل والاختبار', 'APPROVED', 'golden-star', '2026-06-25 10:00+00'),
+    ('c043t-3', null, 'BUDGET', 5000, 'ميزانية التحليل والاختبار', 'APPROVED', 'golden-star', '2026-06-26 10:00+00'),
+    ('c043t-4', null, 'BUDGET', 5000, 'ميزانية التحليل والاختبار', 'APPROVED', 'golden-star', '2026-07-16 10:00+00'),
+    ('c043t-5', null, 'BUDGET', 1500, 'ميزانية التحليل والاختبار', 'APPROVED', 'golden-star', '2026-07-16 14:00:00+00'),
+    ('c043t-6', null, 'BUDGET', 1500, 'ميزانية التحليل والاختبار', 'APPROVED', 'golden-star', '2026-07-16 14:00:27+00'),
+    ('c043u-unrelated', null, 'BUDGET', 700, 'untouched', 'APPROVED', 'golden-star', '2026-06-01 10:00+00');
   alter table public.financial_transactions enable trigger orvanta_guard_financial_transaction_approval;
 
   v_marked := public.orvanta_mark_financial_rows_analysis_only(
-    array['fin-1782290099580-bbcdx', 'fin-1782384036972-1lezr', 'fin-1782434303375-p20zg', 'fin-1784187374802-k5vu8', 'fin-1784201728499-usn4v', 'fin-1784201755120-6o9gp'],
+    array['c043t-1', 'c043t-2', 'c043t-3', 'c043t-4', 'c043t-5', 'c043t-6'],
     'غير معتمدة — قيمة تحليل',
     'قرار سلطان 6/12 11:27، تأكيد عبدالرحمن 11:28',
-    jsonb_build_object('fin-1784201755120-6o9gp', 'fin-1784201728499-usn4v'));
+    jsonb_build_object('c043t-6', 'c043t-5'));
   if v_marked <> 6 then raise exception 'expected 6 rows marked, got %', v_marked; end if;
   -- Idempotent: nothing left to mark.
-  if public.orvanta_mark_financial_rows_analysis_only(array['fin-1782290099580-bbcdx'], 'n', 'r') <> 0 then
+  if public.orvanta_mark_financial_rows_analysis_only(array['c043t-1'], 'n', 'r') <> 0 then
     raise exception 'marking is not idempotent';
   end if;
 
-  if (select count(*) from public.financial_transactions where id like 'fin-17%') <> 6 then raise exception 'a row was deleted'; end if;
-  for r in select * from public.financial_transactions where id like 'fin-17%' loop
+  if (select count(*) from public.financial_transactions where id like 'c043t-%') <> 6 then raise exception 'a row was deleted'; end if;
+  for r in select * from public.financial_transactions where id like 'c043t-%' loop
     if r.status <> 'ANALYSIS_ONLY' then raise exception 'row % status %', r.id, r.status; end if;
     if r.description not like '%غير معتمدة — قيمة تحليل%' or r.description not like '%قرار سلطان 6/12 11:27، تأكيد عبدالرحمن 11:28%' then
       raise exception 'row % missing the note or reference: %', r.id, r.description;
@@ -205,15 +206,15 @@ begin
       raise exception 'row % has no audit entry', r.id;
     end if;
   end loop;
-  select duplicate_of into v_dup from public.financial_transactions where id = 'fin-1784201755120-6o9gp';
-  if v_dup is distinct from 'fin-1784201728499-usn4v' then raise exception 'row six is not marked a duplicate of row five: %', v_dup; end if;
-  if (select duplicate_of from public.financial_transactions where id = 'fin-1784201728499-usn4v') is not null then raise exception 'row five wrongly marked'; end if;
-  if (select status from public.financial_transactions where id = 'fin-unrelated-old') <> 'APPROVED' then raise exception 'an unrelated old row was touched'; end if;
+  select duplicate_of into v_dup from public.financial_transactions where id = 'c043t-6';
+  if v_dup is distinct from 'c043t-5' then raise exception 'row six is not marked a duplicate of row five: %', v_dup; end if;
+  if (select duplicate_of from public.financial_transactions where id = 'c043t-5') is not null then raise exception 'row five wrongly marked'; end if;
+  if (select status from public.financial_transactions where id = 'c043u-unrelated') <> 'APPROVED' then raise exception 'an unrelated old row was touched'; end if;
 
   -- A marked row cannot be flipped back to APPROVED without an owner decision.
-  perform pg_temp.expect_error($q$update public.financial_transactions set status = 'APPROVED' where id = 'fin-1782290099580-bbcdx'$q$, 'FINANCIAL_APPROVAL_REQUIRED');
+  perform pg_temp.expect_error($q$update public.financial_transactions set status = 'APPROVED' where id = 'c043t-1'$q$, 'FINANCIAL_APPROVAL_REQUIRED');
   -- And no approved row without an approver exists except the one untouched old row.
-  if (select count(*) from public.financial_transactions where status = 'APPROVED' and coalesce(approved_by, '') = '') <> 1 then
+  if (select count(*) from public.financial_transactions where id like 'c043_-%' and status = 'APPROVED' and coalesce(approved_by, '') = '') <> 1 then
     raise exception 'unexpected APPROVED rows without an approver';
   end if;
 end
@@ -223,10 +224,15 @@ $$;
 do $$
 begin
   perform set_config('role', 'service_role', true);
-  perform pg_temp.expect_error(
-    $q$insert into public.financial_transactions (id, opportunity_id, type, amount, description, status, tenant_id)
-       values ('fin-svc', 'opp', 'BUDGET', 1, 'x', 'APPROVED', 'golden-star')$q$,
-    'FINANCIAL_APPROVAL_REQUIRED');
+  -- Refused either by the trigger or, where the key has no insert right at all, by permission.
+  begin
+    insert into public.financial_transactions (id, opportunity_id, type, amount, description, status, tenant_id)
+    values ('fin-svc', null, 'BUDGET', 1, 'x', 'APPROVED', 'golden-star');
+    raise exception 'the service role approved a financial row without an owner decision';
+  exception when others then
+    if sqlerrm like 'the service role approved%' then raise; end if;
+    if sqlerrm not like '%FINANCIAL_APPROVAL_REQUIRED%' and sqlerrm not like '%permission denied%' then raise; end if;
+  end;
   perform pg_temp.expect_error($q$select public.orvanta_mark_financial_rows_analysis_only(array['x'], 'n', 'r')$q$, 'permission denied');
   perform set_config('role', 'postgres', true);
 end

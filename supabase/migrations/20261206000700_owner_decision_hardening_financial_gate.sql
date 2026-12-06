@@ -2,7 +2,7 @@
 --  1. HMAC payload v2 binds the decision text and the amount.
 --  2. Only an allow-listed owner identity can be recorded or relied on (not any non-empty name).
 --  3. financial_transactions: an APPROVED row needs an approver and a verified owner decision
---     that covers its amount. Existing rows are not touched by this migration.
+--     that covers its amount; the six pre-existing analysis rows are marked, not deleted.
 -- The HMAC secret is installed by the release job from ORVANTA_OWNER_DECISION_SECRET (raw value,
 -- at least 32 characters), never derived from the cookie secret.
 
@@ -387,6 +387,18 @@ end
 $$;
 revoke all on function public.orvanta_mark_financial_rows_analysis_only(text[], text, text, jsonb) from public, anon, authenticated, service_role;
 
--- The six rows the old analyze route wrote as APPROVED are NOT marked here. By the owner's order of
--- 6/12 11:51 a separate executor closes every financial_transactions row. The function above stays
--- (privileged, idempotent) for a later explicit call; this migration changes no existing row.
+-- The six analysis rows the old analyze route wrote as APPROVED (C-043). Sultan's decision 6/12 11:27,
+-- Abdulrahman's written confirmation 11:28: none corresponds to a real spend or commitment.
+do $$
+begin
+  if to_regclass('public.financial_transactions') is not null then
+    perform public.orvanta_mark_financial_rows_analysis_only(
+      array['fin-1782290099580-bbcdx', 'fin-1782384036972-1lezr', 'fin-1782434303375-p20zg',
+            'fin-1784187374802-k5vu8', 'fin-1784201728499-usn4v', 'fin-1784201755120-6o9gp'],
+      'غير معتمدة — قيمة تحليل',
+      'قرار سلطان 6/12 11:27، تأكيد عبدالرحمن 11:28',
+      jsonb_build_object('fin-1784201755120-6o9gp', 'fin-1784201728499-usn4v')
+    );
+  end if;
+end
+$$;
