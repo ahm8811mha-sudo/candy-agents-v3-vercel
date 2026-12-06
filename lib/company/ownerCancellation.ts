@@ -113,7 +113,7 @@ export async function ownerCancelAll(options: { apply?: boolean; relayedBy?: str
       cancelled += 1;
     }
     const { error } = await client.from("projects").update({
-      status: "CANCELLED", approved_budget: 0, cancelled_at: now, cancelled_by: "owner", cancel_note: CANCEL_NOTE, cancel_decision_id: decision.id, updated_at: now,
+      status: "CANCELLED", approved_budget: 0, approval_status: "CANCELLED", cancelled_at: now, cancelled_by: "owner", cancel_note: CANCEL_NOTE, cancel_decision_id: decision.id, updated_at: now,
     }).eq("id", p.id).eq("tenant_id", tenantId);
     if (error) throw error;
     await appendWorkEvent({ entityType: "decision", entityId: decision.id, actor: "ahmad", action: "owner_cancel_project", fromState: p.status, toState: "CANCELLED", note: `مشروع #${p.project_number}: ${CANCEL_NOTE}. خطوات أُلغيت: ${cancelled}. الميزانية المعتمدة قبل: ${Number(p.approved_budget || 0)} ر.س، بعد: 0.`, evidence: OWNER_ORDER_TEXT }).catch(() => undefined);

@@ -203,11 +203,17 @@ async function loadSteps(tenantId: string, projectIds?: string[]) {
   if (!client) return { client: null, projects: [] as Record<string, unknown>[], tasks: [] as StepRow[] };
   const projects: Record<string, unknown>[] = [];
   for (let offset = 0; ; offset += 250) {
-    let query = client.from("projects").select("id,name,status,project_number,budget,approval_status,approved_budget,created_at,financial_snapshot").eq("tenant_id", tenantId);
-    if (projectIds?.length) query = query.in("id", projectIds);
-    const { data, error } = await query.order("created_at", { ascending: false }).order("id").range(offset, offset + 249);
+    const read = (columns: string) => {
+      let query = client.from("projects").select(columns).eq("tenant_id", tenantId);
+      if (projectIds?.length) query = query.in("id", projectIds);
+      return query.order("created_at", { ascending: false }).order("id").range(offset, offset + 249);
+    };
+    const base = "id,name,status,project_number,budget,approval_status,approved_budget,created_at,financial_snapshot";
+    let { data, error } = await read(`${base},owner_decision_id`);
+    // Before the C-038 migration is applied the column does not exist: read without it rather than fail.
+    if (error && /owner_decision_id/.test(String(error.message || ""))) ({ data, error } = await read(base));
     if (error) throw error;
-    projects.push(...(data || []));
+    projects.push(...((data || []) as unknown as Record<string, unknown>[]));
     if (!data || data.length < 250) break;
   }
   const tasks: StepRow[] = [];
@@ -432,6 +438,8 @@ export async function projectStepsReport(tenantId = getTenantId(), options: { in
       budgetSAR: Number(project.budget || 0) || null,
       /** The owner's recorded decision behind an approved budget (id, who, when, amount); null when there is none. */
       decision,
+      /** The id of the owner decision stored on the project row (set by the database when a budget is approved); null when none. */
+      ownerDecisionId: (typeof project.owner_decision_id === "string" && project.owner_decision_id ? project.owner_decision_id : null) ?? decision?.id ?? null,
       /** A project cancelled by the owner's order is a read-only archive (the note and decision id are stored on the project row). */
       archive: String(project.status || "").toUpperCase() === "CANCELLED" ? { readOnly: true, note: CANCELLED_PROJECT_NOTE, decisionId: CANCELLED_DECISION_ID } : null,
       approvedBudgetSAR: budget.approvedSAR,
@@ -484,8 +492,15 @@ export async function projectDetail(projectId: string, tenantId = getTenantId())
     return m;
   };
   const shapedProject = Object.fromEntries(Object.entries(project as Record<string, unknown>).map(([key, value]) => [key, key === "metadata" ? value : trim(value)]));
+  const ownerDecision = Number((project as Record<string, unknown>).approved_budget || 0) > 0
+    ? ownerDecisionForProject({ id: projectId, approved_budget: (project as Record<string, unknown>).approved_budget, financial_snapshot: (project as Record<string, unknown>).financial_snapshot }, await loadOwnerDecisions(tenantId))
+    : null;
+  const storedDecisionId = (project as Record<string, unknown>).owner_decision_id;
   return {
     project: shapedProject,
+    /** The owner's recorded decision behind the approved budget; null when the approved budget is 0. */
+    decision: ownerDecision,
+    ownerDecisionId: (typeof storedDecisionId === "string" && storedDecisionId ? storedDecisionId : null) ?? ownerDecision?.id ?? null,
     steps: ((rows || []) as Array<Record<string, unknown>>).map((row) => ({ ...Object.fromEntries(Object.entries(row).map(([key, value]) => [key, key === "metadata" ? strip(value) : trim(value)])) })),
   };
 }

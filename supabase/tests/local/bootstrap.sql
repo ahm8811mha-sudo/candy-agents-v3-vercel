@@ -36,7 +36,8 @@ alter table storage.objects enable row level security;
 -- The slice of the core tables that orvanta_update_task_status touches.
 create table public.projects (
   id uuid primary key, tenant_id text not null, name text, request text, status text,
-  budget numeric default 0, approved_budget numeric default 0, approval_status text,
+  budget numeric default 0, approved_budget numeric default 0,
+  approval_status text constraint projects_approval_status_check check (approval_status in ('NOT_REQUIRED','PENDING','APPROVED','REJECTED','DEFERRED')),
   financial_snapshot jsonb default '{}'::jsonb
 );
 create table public.tasks (

@@ -119,4 +119,91 @@ begin
 end
 $$;
 
+-- T11: a cancelled project is never left APPROVED, now and from here on.
+do $$
+declare
+  v_tenant text := 'orvanta-owner-gate-regression';
+  v_id uuid := gen_random_uuid();
+  v_pend uuid := gen_random_uuid();
+  v_status text;
+begin
+  insert into public.projects (id, tenant_id, name, request, status, budget, approved_budget, approval_status)
+  values (v_id, v_tenant, 'Zero approved', 'x', 'ACTIVE', 0, 0, 'APPROVED');
+  -- The way the owner's cancellation works: status and approved budget only.
+  update public.projects set status = 'CANCELLED', approved_budget = 0 where id = v_id;
+  select approval_status into v_status from public.projects where id = v_id;
+  if v_status <> 'CANCELLED' then raise exception 'T11: a cancelled project must not stay APPROVED, got %', v_status; end if;
+  if not exists (select 1 from public.orvanta_work_events where entity_id = v_id::text and action = 'project_budget_change' and from_state = 'APPROVED:0' and to_state = 'CANCELLED:0') then
+    raise exception 'T11: the correction must be audited';
+  end if;
+  -- It cannot be switched back.
+  perform pg_temp.expect_error(format('update public.projects set status = %L where id = %L', 'ACTIVE', v_id), 'CANCELLED');
+  update public.projects set approval_status = 'APPROVED' where id = v_id;
+  select approval_status into v_status from public.projects where id = v_id;
+  if v_status <> 'CANCELLED' then raise exception 'T11: approval of a cancelled project must stay CANCELLED, got %', v_status; end if;
+
+  insert into public.projects (id, tenant_id, name, request, status, budget, approved_budget, approval_status)
+  values (v_pend, v_tenant, 'Pending cancelled', 'x', 'ACTIVE', 800, 0, 'PENDING');
+  update public.projects set status = 'CANCELLED' where id = v_pend;
+  select approval_status into v_status from public.projects where id = v_pend;
+  if v_status <> 'CANCELLED' then raise exception 'T11: a cancelled pending project must read CANCELLED, got %', v_status; end if;
+end
+$$;
+
+-- T5 / M4: a gate stored as AUTO beside a budget above zero is corrected, not deleted.
+do $$
+declare
+  v_tenant text := 'orvanta-owner-gate-regression';
+  v_a uuid := gen_random_uuid();
+  v_b uuid := gen_random_uuid();
+  v_c uuid := gen_random_uuid();
+  v_snap jsonb;
+begin
+  -- Inserted with a default planner budget behind an AUTO gate.
+  insert into public.projects (id, tenant_id, name, request, status, budget, approved_budget, approval_status, financial_snapshot)
+  values (v_a, v_tenant, 'AUTO then planned', 'x', 'ACTIVE', 0, 0, 'PENDING',
+    '{"approval":{"gate":"AUTO","budget":0,"requiredRole":"NONE"},"requestedBudget":5000,"initiativePlan":{"plannedBudget":5000}}');
+  select financial_snapshot into v_snap from public.projects where id = v_a;
+  if v_snap #>> '{approval,gate}' <> 'OWNER' or (v_snap #>> '{approval,budget}')::numeric <> 5000
+     or v_snap #>> '{approval,correctedFrom,gate}' <> 'AUTO' then
+    raise exception 'T5: AUTO beside 5000 must become OWNER with the old gate kept, got %', v_snap -> 'approval';
+  end if;
+  if not exists (select 1 from public.orvanta_work_events where entity_id = v_a::text and action = 'project_gate_corrected') then
+    raise exception 'T5: the correction must leave a work event';
+  end if;
+
+  -- A budget added later to a budget-0 AUTO project.
+  insert into public.projects (id, tenant_id, name, request, status, budget, approved_budget, approval_status, financial_snapshot)
+  values (v_b, v_tenant, 'AUTO zero', 'x', 'ACTIVE', 0, 0, 'NOT_REQUIRED', '{"approval":{"gate":"AUTO","budget":0}}');
+  select financial_snapshot into v_snap from public.projects where id = v_b;
+  if v_snap #>> '{approval,gate}' <> 'AUTO' then raise exception 'T5: AUTO at budget 0 must stay AUTO'; end if;
+  update public.projects set budget = 2500 where id = v_b;
+  select financial_snapshot into v_snap from public.projects where id = v_b;
+  if v_snap #>> '{approval,gate}' <> 'OWNER' then raise exception 'T5: a budget added behind an AUTO gate must flip it to OWNER, got %', v_snap -> 'approval'; end if;
+
+  -- The #3 shape: AUTO with an approval budget of 10.
+  insert into public.projects (id, tenant_id, name, request, status, budget, approved_budget, approval_status, financial_snapshot)
+  values (v_c, v_tenant, 'AUTO ten', 'x', 'CANCELLED', 10, 0, 'REJECTED', '{"approval":{"gate":"AUTO","budget":10}}');
+  select financial_snapshot into v_snap from public.projects where id = v_c;
+  if v_snap #>> '{approval,gate}' <> 'OWNER' then raise exception 'T5: AUTO with budget 10 must be corrected'; end if;
+end
+$$;
+
+-- T3: the owner decision that backs an approved budget is stored on the project.
+do $$
+declare
+  v_tenant text := 'orvanta-owner-gate-regression';
+  v_id uuid := gen_random_uuid();
+  v_got text;
+begin
+  insert into public.projects (id, tenant_id, name, request, status, budget, approved_budget, approval_status)
+  values (v_id, v_tenant, 'Backed', 'x', 'ACTIVE', 1500, 0, 'PENDING');
+  insert into public.company_owner_decisions (id, tenant_id, decided_by, decision_text, decided_on, source, effects)
+  values ('od-t3-ahmad', v_tenant, 'ahmad', 'أعتمد 1500', date '2026-12-06', 't', jsonb_build_object('kind', 'PROJECT_BUDGET_APPROVAL', 'projectId', v_id::text, 'amountSAR', 1500));
+  update public.projects set approval_status = 'APPROVED', approved_budget = 1500 where id = v_id;
+  select owner_decision_id into v_got from public.projects where id = v_id;
+  if v_got is distinct from 'od-t3-ahmad' then raise exception 'T3: owner_decision_id must hold the backing decision, got %', v_got; end if;
+end
+$$;
+
 rollback;

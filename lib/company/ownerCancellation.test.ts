@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CANCEL_NOTE, CANCELLED_PROJECT_NUMBERS, OWNER_ORDER_DATE, OWNER_ORDER_TEXT, isCancellableApproval, isCancellableStep } from "./ownerCancellation";
 import { isOpenStep, isOverdueStep, planStepSweep, projectBudgetState, type StepRow } from "./projectSteps";
@@ -42,5 +44,13 @@ describe("owner order 5/12/2026: cancel everything before the fresh start", () =
     const budget = projectBudgetState({ status: "CANCELLED", approval_status: "APPROVED", approved_budget: 5000, budget: 5000 });
     expect(budget.state).toBe("CANCELLED");
     expect(budget.approvedSAR).toBe(0);
+  });
+
+  it("T11: cancelling writes the approval field too, so a cancelled project is never left APPROVED", () => {
+    const source = readFileSync(join(process.cwd(), "lib/company/ownerCancellation.ts"), "utf8");
+    expect(source).toMatch(/status: "CANCELLED", approved_budget: 0, approval_status: "CANCELLED"/);
+    const migration = readFileSync(join(process.cwd(), "supabase/migrations/20261206000300_owner_decision_budget_gate.sql"), "utf8");
+    expect(migration).toContain("orvanta_cancelled_project_approval");
+    expect(migration).toContain("where status = 'CANCELLED' and approval_status in ('APPROVED', 'PENDING', 'DEFERRED')");
   });
 });
