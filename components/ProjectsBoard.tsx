@@ -66,7 +66,7 @@ type ProjectTask = {
 
 const AGENT_NAMES: Record<string, string> = {
   sultan: "سلطان", abdulrahman: "عبدالرحمن", noura: "نورة", fahad: "فهد", sara: "سارة", khalid: "خالد",
-  majed: "ماجد", rased: "راصد", ameen: "أمين", hares: "حارس", diwan: "ريان",
+  majed: "ماجد", rased: "راصد", ameen: "أمين", hares: "حارس", diwan: "ريان", it: "It",
 };
 
 type Project = {
@@ -76,9 +76,11 @@ type Project = {
   projectNumber: number | null;
   createdAt: string | null;
   budgetSAR: number | null;
-  budget?: { state: "APPROVED" | "NOT_APPROVED" | "PENDING" | "NONE"; requestedSAR: number; approvedSAR: number; label: string };
+  budget?: { state: "APPROVED" | "NOT_APPROVED" | "PENDING" | "NONE" | "CANCELLED"; requestedSAR: number; approvedSAR: number; label: string };
   summary: HonestySummary;
   overdueCount: number;
+  /** Set when the owner cancelled the project: the archive note, shown read-only. */
+  cancelNote?: string | null;
   tasks: ProjectTask[];
 };
 
@@ -90,6 +92,7 @@ const GROUPS: Array<{ key: string; label: string; states: TaskExecutionState[] }
   { key: "blocked", label: "متوقفة على اعتماد أو تمويل", states: ["WAITING_FUNDING", "BLOCKED", "ON_HOLD"] },
   { key: "active", label: "قيد التنفيذ لدى المسؤولين", states: ["IN_PROGRESS"] },
   { key: "done", label: "منتهية", states: ["REAL_DONE", "INTERNAL_DONE"] },
+  { key: "cancelled", label: "ملغاة بأمر المالك (أرشيف للقراءة فقط)", states: ["CANCELLED"] },
 ];
 
 export default function ProjectsBoard() {
@@ -283,6 +286,9 @@ export default function ProjectsBoard() {
                     </span>
                     <h2 className="decide-detail__title">{selected.name}</h2>
                   </div>
+                  {selected.status.toUpperCase() === "CANCELLED" && (
+                    <p className="notice" role="note">{selected.cancelNote || "ملغى بأمر المالك 5/12/2026 — بداية جديدة"} · أرشيف للقراءة فقط، الميزانية المعتمدة 0 ر.س.</p>
+                  )}
 
                   <div className="project-progress">
                     <div className="project-progress__head">

@@ -34,7 +34,7 @@ create table storage.objects (
 alter table storage.objects enable row level security;
 
 -- The slice of the core tables that orvanta_update_task_status touches.
-create table public.projects (id uuid primary key, tenant_id text not null, name text, request text, status text);
+create table public.projects (id uuid primary key, tenant_id text not null, name text, request text, status text, approved_budget numeric default 0);
 create table public.tasks (
   id text primary key,
   tenant_id text not null,

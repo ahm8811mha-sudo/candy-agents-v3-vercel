@@ -26,9 +26,16 @@ describe("agent registry", () => {
     expect(roots[0].id).toBe("owner");
   });
 
+  it("It (technology and security) is a registered employee with no spending authority", () => {
+    const it = getAgent("it");
+    expect(it?.department).toBe("التقنية والأمن");
+    expect(it?.authorityLimitSAR).toBe(0);
+    expect(it?.reportsTo).toBe("sultan");
+  });
+
   it("Sultan has the CEO office plus four sector leads, and Hares reports to the Chairman", () => {
     const reports = getDirectReports("sultan").map((agent) => agent.id).sort();
-    expect(reports).toEqual(["abdulrahman", "diwan", "fahad", "majed", "rased", "sara"]);
+    expect(reports).toEqual(["abdulrahman", "diwan", "fahad", "it", "majed", "rased", "sara"]);
     expect(getDirectReports("owner").map((agent) => agent.id).sort()).toEqual(["hares", "sultan"]);
     expect(getDirectReports("abdulrahman").map((agent) => agent.id)).toEqual(["ameen"]);
     expect(getDirectReports("fahad").map((agent) => agent.id)).toEqual(["khalid"]);

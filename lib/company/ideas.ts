@@ -10,7 +10,7 @@ import { z } from "zod";
 import { assessIdea, opportunitiesFromRecords, type IdeaAssessment, type IdeaStudyInput, type OperatingSignal } from "./ideaAssessment";
 
 export type IdeaSource = "OWNER" | "TEAM";
-export type IdeaStatus = "UNDER_STUDY" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED";
+export type IdeaStatus = "UNDER_STUDY" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "CANCELLED";
 export type Verdict = "APPROVE" | "CONDITIONAL" | "REJECT";
 export type IdeaRecommendation = {
   agentId: string; agentName: string; agentTitle: string; verdict: Verdict;
@@ -120,6 +120,8 @@ export function restoreIdeaApprovals(): string[] {
   return restored;
 }
 function applyDecision(idea: Idea, status?: string) {
+  // Cancelled by the owner's order (5/12/2026): an archive record that no approval row can revive.
+  if (idea.status === "CANCELLED") { idea.decisionStatus = "CANCELLED"; return; }
   if (!status) return;
   idea.decisionStatus = status;
   if (status === "APPROVED" || status === "REJECTED") idea.status = status;
@@ -203,7 +205,7 @@ export async function updateIdeaStudyCritical(id: string, study: IdeaStudyInput,
   const idea = await getIdeaCritical(id, tenantId);
   if (!idea) throw new Error("الفكرة غير موجودة.");
   if (expectedRevision !== undefined && expectedRevision !== idea.revision) throw new Error("تغيرت الدراسة منذ فتحها. حدّث الصفحة ثم راجع التغييرات قبل الحفظ.");
-  if (["APPROVED", "REJECTED"].includes(idea.status)) throw new Error("لا تُعدل دراسة فكرة صدر قرارها. أنشئ فكرة جديدة للمراجعة.");
+  if (["APPROVED", "REJECTED", "CANCELLED"].includes(idea.status)) throw new Error("لا تُعدل دراسة فكرة صدر قرارها أو أُلغيت. أنشئ فكرة جديدة للمراجعة.");
   if (budgetSAR !== undefined) { idea.budgetSAR = budgetSAR; const tier = requiredTier(budgetSAR); idea.tier = tier.tier; idea.tierLabel = tier.label; }
   const assessment = assessIdea(idea.budgetSAR, study, idea.aggregate?.assessment?.basis);
   idea.recommendations = recommendationsFor(idea, assessment);
@@ -221,7 +223,7 @@ const modelStudySchema = z.object({
 });
 export async function enrichIdea(id: string, tenantId = getTenantId(), actor = "system"): Promise<Idea | null> {
   const idea = getSupabaseAdmin() ? await getIdeaCritical(id, tenantId) : store.find((i) => i.id === id);
-  if (!idea || ["APPROVED", "REJECTED"].includes(idea.status)) return idea || null;
+  if (!idea || ["APPROVED", "REJECTED", "CANCELLED"].includes(idea.status)) return idea || null;
   if (!process.env.OPENAI_API_KEY && !process.env.GEMINI_API_KEY && !process.env.ANTHROPIC_API_KEY && !process.env.CLAUDE_API_KEY) {
     idea.aggregate ||= { verdict: "CONDITIONAL", confidence: 0, summary: "الدراسة تحتاج استكمال البيانات." };
     idea.aggregate.analysisWarning = "لم يُضبط مزود للتحليل. المعروض قراءة للمدخلات وليس تحليلاً من نموذج.";
@@ -253,7 +255,7 @@ export async function enrichIdea(id: string, tenantId = getTenantId(), actor = "
 export async function addRecommendationCritical(id: string, agentId: string, verdict: Verdict, note: string, tenantId = getTenantId(), actor = "المالك") {
   const idea = await getIdeaCritical(id, tenantId);
   if (!idea) return null;
-  if (["APPROVED", "REJECTED"].includes(idea.status)) throw new Error("صدر القرار بالفعل؛ لا يمكن تغيير توصياته.");
+  if (["APPROVED", "REJECTED", "CANCELLED"].includes(idea.status)) throw new Error("صدر القرار بالفعل أو أُلغيت الفكرة؛ لا يمكن تغيير توصياتها.");
   addNote(idea, agentId, verdict, note);
   return saveAtomic(idea, tenantId, actor, idea.revision || 0);
 }

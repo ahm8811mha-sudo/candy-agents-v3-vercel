@@ -191,6 +191,22 @@ export const COMPANY_AGENTS: CompanyAgent[] = [
     sector: "executive",
     reportsTo: "sultan",
   },
+  {
+    id: "it",
+    name: "It",
+    title: "التقنية والأمن",
+    rank: "FUNCTIONAL",
+    department: "التقنية والأمن",
+    href: "/inbox",
+    responsibilities: [
+      "قيادة التقنية والبرمجة والأمن لأورفانتا: الموقع والجسر وقاعدة البيانات",
+      "تنفيذ التغييرات البرمجية عبر مراجعة واختبارات ثم النشر والتحقق على الموقع الحي",
+      "لا يصرف ولا يرسل خارج الشركة ولا يوقّع باسم أحد",
+    ],
+    authorityLimitSAR: 0,
+    sector: "executive",
+    reportsTo: "sultan",
+  },
 ];
 
 export function getAgent(id: string): CompanyAgent | undefined {

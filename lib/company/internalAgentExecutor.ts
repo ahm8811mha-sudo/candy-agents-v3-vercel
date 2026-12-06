@@ -162,9 +162,11 @@ export async function executeProjectInternalActions(projectId: string, actor = "
   const failed = finalActions.filter((a) => a.status === "FAILED").length;
   const status = finalActions.length === 0 ? "EXECUTION_ATTENTION" : completed === finalActions.length ? "RESULTS_READY" : failed > 0 ? "EXECUTION_ATTENTION" : "RUNNING";
   const summary: ProjectExecutionSummary = { projectId, status, total: finalActions.length, completed, failed, results: finalActions.map((action) => ({ actionId: action.id, role: text(asRecord(action.payload)?.role), title: action.title, status: action.status, deliverable: resultDeliverable(action), ...(action.error ? { error: action.error } : {}) })), completedAt: new Date().toISOString() };
-  let projectQuery = supabase.from("projects").select("financial_snapshot").eq("id", projectId);
+  let projectQuery = supabase.from("projects").select("financial_snapshot,status").eq("id", projectId);
   if (tenantId) projectQuery = projectQuery.eq("tenant_id", tenantId);
   const { data: project } = await projectQuery.maybeSingle();
+  // A project the owner cancelled (5/12/2026) is an archive: its status is never overwritten.
+  if (String(project?.status || "").toUpperCase() === "CANCELLED") return summary;
   const snapshot = asRecord(project?.financial_snapshot) || {};
   let projectUpdate = supabase.from("projects").update({ status, financial_snapshot: { ...snapshot, delivery: summary }, updated_at: new Date().toISOString() }).eq("id", projectId);
   if (tenantId) projectUpdate = projectUpdate.eq("tenant_id", tenantId);

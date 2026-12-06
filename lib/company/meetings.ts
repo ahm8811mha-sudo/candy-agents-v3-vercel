@@ -25,7 +25,7 @@ export class RuleError extends Error {
 }
 
 export function employeeIds(): string[] {
-  return [...COMPANY_AGENTS.filter((a) => a.id !== "owner").map((a) => a.id), IT_AGENT_ID];
+  return [...new Set([...COMPANY_AGENTS.filter((a) => a.id !== "owner").map((a) => a.id), IT_AGENT_ID])];
 }
 export function isEmployee(id: string) { return employeeIds().includes(id); }
 export function employeeName(id: string): string {

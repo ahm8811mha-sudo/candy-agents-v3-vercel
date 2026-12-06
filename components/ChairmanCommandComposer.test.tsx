@@ -38,7 +38,7 @@ describe("chairman command composer", () => {
     const form = screen.getByRole("form", { name: "أمر رئيس مجلس الإدارة" });
     expect((form.querySelector("select[name=assignee]") as HTMLSelectElement).value).toBe("automatic");
     expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
-      "تلقائي", "سلطان", "عبدالرحمن", "نورة", "فهد", "سارة", "خالد", "ماجد", "راصد", "أمين", "حارس", "ريّان",
+      "تلقائي", "سلطان", "عبدالرحمن", "نورة", "فهد", "سارة", "خالد", "ماجد", "راصد", "أمين", "حارس", "ريّان", "It",
       "منخفضة", "متوسطة", "عالية", "عاجلة",
     ]);
     expect(screen.queryByRole("option", { name: "المالك" })).toBeNull();
