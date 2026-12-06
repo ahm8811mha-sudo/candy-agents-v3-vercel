@@ -1,10 +1,13 @@
 // @vitest-environment node
 
 import { afterEach, describe, expect, it } from "vitest";
+import { createHmac } from "node:crypto";
 import {
   issueOwnerAccessToken,
+  readOwnerAccessSession,
   verifyOwnerAccessToken,
 } from "@/lib/security/personalAccess";
+import { personalOwnerUser } from "@/lib/auth";
 
 const originalSecret = process.env.ORVANTA_OWNER_COOKIE_SECRET;
 const originalSupabaseSecret = process.env.SUPABASE_SECRET_KEY;
@@ -59,5 +62,47 @@ describe("personal owner access", () => {
     const now = Date.UTC(2026, 6, 13);
     const token = await issueOwnerAccessToken(now);
     await expect(verifyOwnerAccessToken(token, now + 1_000)).resolves.toBe(true);
+  });
+
+  it("carries the signed login name and a random session id; two logins never share an id", async () => {
+    process.env.ORVANTA_OWNER_COOKIE_SECRET = "test-owner-cookie-secret-with-at-least-32-characters";
+    const now = Date.UTC(2026, 6, 13);
+    const a = await issueOwnerAccessToken(now, { name: "أحمد ناصر الأحمد" });
+    const b = await issueOwnerAccessToken(now, { name: "أحمد ناصر الأحمد" });
+    const sa = await readOwnerAccessSession(a, now + 1000);
+    const sb = await readOwnerAccessSession(b, now + 1000);
+    expect(sa?.name).toBe("أحمد ناصر الأحمد");
+    expect(sa?.sid).toMatch(/^[0-9a-f]{32}$/);
+    expect(sa?.sid).not.toBe(sb?.sid);
+    expect(personalOwnerUser(sa).name).toBe("أحمد ناصر الأحمد");
+    expect(personalOwnerUser({ name: "another" }).name).toBe("another");
+  });
+
+  it("a name changed inside the cookie breaks the signature", async () => {
+    process.env.ORVANTA_OWNER_COOKIE_SECRET = "test-owner-cookie-secret-with-at-least-32-characters";
+    const now = Date.UTC(2026, 6, 13);
+    const token = await issueOwnerAccessToken(now, { name: "أحمد ناصر الأحمد" });
+    const [encoded, signature] = token.split(".");
+    const payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
+    const forged = Buffer.from(JSON.stringify({ ...payload, nm: "someone else" })).toString("base64url");
+    await expect(verifyOwnerAccessToken(`${forged}.${signature}`, now + 1000)).resolves.toBe(false);
+  });
+
+  it("a cookie issued before the name claim existed still verifies (no one is signed out)", async () => {
+    const secret = "test-owner-cookie-secret-with-at-least-32-characters";
+    process.env.ORVANTA_OWNER_COOKIE_SECRET = secret;
+    const now = Date.UTC(2026, 6, 13);
+    const encoded = Buffer.from(JSON.stringify({ sub: "private-owner", exp: Math.floor(now / 1000) + 3600, ver: 1 })).toString("base64url");
+    const legacy = `${encoded}.${createHmac("sha256", secret).update(encoded).digest("hex")}`;
+    await expect(verifyOwnerAccessToken(legacy, now)).resolves.toBe(true);
+    const session = await readOwnerAccessSession(legacy, now);
+    expect(session).toEqual({ name: null, sid: null });
+    expect(personalOwnerUser(session).name).toBeTruthy();
+  });
+
+  it("a dedicated cookie secret shorter than 32 characters is refused, not replaced by the database key", async () => {
+    process.env.ORVANTA_OWNER_COOKIE_SECRET = "short-secret";
+    process.env.SUPABASE_SECRET_KEY = "database-service-key-that-is-long-enough-to-sign-with";
+    await expect(issueOwnerAccessToken(Date.UTC(2026, 6, 13))).rejects.toThrow();
   });
 });

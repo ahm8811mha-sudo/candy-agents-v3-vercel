@@ -77,7 +77,7 @@ begin
     and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
     and p.prorettype <> 'trigger'::regtype
     -- The HMAC secret is installed by the privileged release job, not by the service key (M11).
-    and p.proname <> 'orvanta_install_owner_decision_secret'
+    and p.proname not in ('orvanta_install_owner_decision_secret', 'orvanta_mark_financial_rows_analysis_only')
     and not has_function_privilege('service_role', p.oid, 'EXECUTE');
   if v_count > 0 then
     raise exception 'client access: the service role cannot run % function(s) in public', v_count;

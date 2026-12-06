@@ -3,15 +3,32 @@ export const OWNER_ACCESS_SUBJECT = "private-owner";
 export const OWNER_ACCESS_VERSION = 1;
 export const OWNER_ACCESS_MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
 
+export const OWNER_SECRET_MIN_LENGTH = 32;
+
 type OwnerAccessPayload = {
   sub: typeof OWNER_ACCESS_SUBJECT;
   exp: number;
   ver: typeof OWNER_ACCESS_VERSION;
+  /** Display name carried by the signed session (set at login). */
+  nm?: string;
+  /** Random id of this login, so two sessions never share one. */
+  sid?: string;
 };
 
+/** The name the owner signs in as; read once at login and then carried by the signed cookie. */
+export function ownerLoginName() {
+  return process.env.ORVANTA_OWNER_NAME?.trim() || "أحمد ناصر الأحمد";
+}
+
+/**
+ * The cookie signing secret, on its raw value. A dedicated secret shorter than
+ * 32 characters is refused (fail closed) and never silently replaced by the
+ * database key.
+ */
 function signingSecret() {
-  return process.env.ORVANTA_OWNER_COOKIE_SECRET
-    || process.env.SUPABASE_SECRET_KEY
+  const dedicated = process.env.ORVANTA_OWNER_COOKIE_SECRET?.trim();
+  if (dedicated !== undefined && dedicated !== "") return dedicated.length >= OWNER_SECRET_MIN_LENGTH ? dedicated : "";
+  return process.env.SUPABASE_SECRET_KEY
     || process.env.SUPABASE_SERVICE_ROLE_KEY
     || "";
 }
@@ -26,7 +43,7 @@ export function isOwnerAccessConfigured() {
  * database key — production readiness reports it as a failure.
  */
 export function hasDedicatedCookieSecret() {
-  return Boolean(process.env.ORVANTA_OWNER_COOKIE_SECRET);
+  return (process.env.ORVANTA_OWNER_COOKIE_SECRET?.trim().length || 0) >= OWNER_SECRET_MIN_LENGTH;
 }
 
 function encodeBase64Url(input: string) {
@@ -72,35 +89,46 @@ function constantTimeEqual(left: string, right: string) {
   return mismatch === 0;
 }
 
-export async function issueOwnerAccessToken(now = Date.now()) {
+export async function issueOwnerAccessToken(now = Date.now(), identity: { name?: string } = {}) {
+  const sid = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
   const payload: OwnerAccessPayload = {
     sub: OWNER_ACCESS_SUBJECT,
     exp: Math.floor(now / 1000) + OWNER_ACCESS_MAX_AGE_SECONDS,
     ver: OWNER_ACCESS_VERSION,
+    nm: (identity.name || ownerLoginName()).slice(0, 80),
+    sid,
   };
   const encoded = encodeBase64Url(JSON.stringify(payload));
   return `${encoded}.${await hmac(encoded)}`;
 }
 
-export async function verifyOwnerAccessToken(token: string | null | undefined, now = Date.now()) {
-  if (!token || !isOwnerAccessConfigured()) return false;
+/** The verified session behind a cookie, or null. Cookies issued before the name claim existed still verify. */
+export async function readOwnerAccessSession(token: string | null | undefined, now = Date.now()): Promise<{ name: string | null; sid: string | null } | null> {
+  if (!token || !isOwnerAccessConfigured()) return null;
   const [encoded, signature, extra] = token.split(".");
-  if (!encoded || !signature || extra) return false;
+  if (!encoded || !signature || extra) return null;
 
   const expected = await hmac(encoded);
-  if (!constantTimeEqual(signature, expected)) return false;
+  if (!constantTimeEqual(signature, expected)) return null;
 
   try {
     const payload = JSON.parse(decodeBase64Url(encoded)) as Partial<OwnerAccessPayload>;
-    return (
-      payload.sub === OWNER_ACCESS_SUBJECT &&
-      payload.ver === OWNER_ACCESS_VERSION &&
-      typeof payload.exp === "number" &&
-      payload.exp > Math.floor(now / 1000)
-    );
+    const valid = payload.sub === OWNER_ACCESS_SUBJECT
+      && payload.ver === OWNER_ACCESS_VERSION
+      && typeof payload.exp === "number"
+      && payload.exp > Math.floor(now / 1000);
+    if (!valid) return null;
+    return {
+      name: typeof payload.nm === "string" && payload.nm.trim() ? payload.nm.trim().slice(0, 80) : null,
+      sid: typeof payload.sid === "string" && payload.sid ? payload.sid : null,
+    };
   } catch {
-    return false;
+    return null;
   }
+}
+
+export async function verifyOwnerAccessToken(token: string | null | undefined, now = Date.now()) {
+  return (await readOwnerAccessSession(token, now)) !== null;
 }
 
 export async function sha256Hex(value: string) {

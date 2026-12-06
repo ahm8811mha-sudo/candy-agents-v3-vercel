@@ -16,7 +16,8 @@
  * Only a production build of main runs it. Preview builds use the same
  * database and must never change it.
  *
- * usage: node scripts/release-migrations.mjs --release            (Vercel build)
+ * usage: node scripts/release-migrations.mjs --preflight          (Vercel build, before the build)
+ *        node scripts/release-migrations.mjs --release            (Vercel build)
  *        node scripts/release-migrations.mjs --local --url <url>  (throwaway db)
  */
 
@@ -24,7 +25,6 @@ import pg from "pg";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createHash } from "node:crypto";
 import { diffMigrationChain, versionFromFilename } from "../lib/release/migrationChain.mjs";
 import { ReplayLeftChanges, repairLedgerByReplay } from "../lib/release/migrationReplay.mjs";
 
@@ -167,7 +167,7 @@ async function documentStructure(client, log) {
   for (const row of rows) log(`  ${row.table_name}: ${row.columns}`);
 }
 
-export async function applyMigrations(client, migrations, log) {
+export async function applyMigrations(client, migrations, log, { beforeCommit } = {}) {
   const applied = [];
   await client.query("begin");
   try {
@@ -198,6 +198,9 @@ export async function applyMigrations(client, migrations, log) {
       applied.push(migration.file);
       log(`applied: ${migration.file}`);
     }
+    // Anything that must land atomically with the schema (the HMAC secret) runs here, so a
+    // failure leaves neither a new schema without its secret nor a half-installed secret.
+    if (beforeCommit) await beforeCommit(client);
     await client.query("commit");
   } catch (error) {
     await client.query("rollback").catch(() => {});
@@ -303,19 +306,36 @@ export async function verifyReleaseGates(client, {
   return results;
 }
 
-/** What a throwaway database needs before the release chain applies. */
+export const OWNER_SECRET_MIN_LENGTH = 32;
 
-/** Installs the HMAC secret used to attest owner sessions. The value is never logged. */
+/**
+ * The two owner secrets, checked on their RAW values before anything touches the database.
+ * ORVANTA_OWNER_DECISION_SECRET signs owner decisions and is never derived from, or replaced
+ * by, ORVANTA_OWNER_COOKIE_SECRET (which signs the sign-in cookie). Missing, short (<32), or
+ * identical secrets fail the release. A local run without them skips the check.
+ */
+export function assertOwnerSecrets(env, { local = false } = {}) {
+  const decision = String(env.ORVANTA_OWNER_DECISION_SECRET ?? "").trim();
+  const cookie = String(env.ORVANTA_OWNER_COOKIE_SECRET ?? "").trim();
+  if (local && !decision && !cookie) return false;
+  if (decision.length < OWNER_SECRET_MIN_LENGTH) {
+    throw new Error(`ORVANTA_OWNER_DECISION_SECRET is ${decision ? "shorter than" : "missing; it must be at least"} ${OWNER_SECRET_MIN_LENGTH} characters`);
+  }
+  if (cookie.length < OWNER_SECRET_MIN_LENGTH) {
+    throw new Error(`ORVANTA_OWNER_COOKIE_SECRET is ${cookie ? "shorter than" : "missing; it must be at least"} ${OWNER_SECRET_MIN_LENGTH} characters`);
+  }
+  if (decision === cookie) throw new Error("ORVANTA_OWNER_DECISION_SECRET must differ from ORVANTA_OWNER_COOKIE_SECRET");
+  return true;
+}
+
+/** Installs the raw decision secret (never logged) inside the migration transaction. */
 async function installOwnerDecisionSecret(client, env, log, { local }) {
   const exists = await client.query("select to_regprocedure('public.orvanta_install_owner_decision_secret(text)') as fn");
   if (!exists.rows[0]?.fn) return;
-  const configured = String(env.ORVANTA_OWNER_DECISION_SECRET || env.ORVANTA_OWNER_COOKIE_SECRET || "").trim();
-  if (local && !configured) return;
-  if (!configured) throw new Error("owner-decision HMAC secret is not configured (ORVANTA_OWNER_DECISION_SECRET or ORVANTA_OWNER_COOKIE_SECRET)");
-  // Always install a 64-hex derived key so a short cookie secret still works.
-  // Matches lib/company/ownerDecisionAuth.ts ownerDecisionHmacKey().
-  const key = createHash("sha256").update("orvanta-owner-decision-hmac-v1:" + configured, "utf8").digest("hex");
-  await client.query("select public.orvanta_install_owner_decision_secret($1)", [key]);
+  const raw = String(env.ORVANTA_OWNER_DECISION_SECRET ?? "").trim();
+  if (local && !raw) return;
+  if (raw.length < OWNER_SECRET_MIN_LENGTH) throw new Error("ORVANTA_OWNER_DECISION_SECRET is missing or shorter than 32 characters");
+  await client.query("select public.orvanta_install_owner_decision_secret($1)", [raw]);
   log("owner-decision HMAC secret installed");
 }
 
@@ -340,17 +360,29 @@ async function main() {
     const index = args.indexOf("--url");
     const url = (index >= 0 ? args[index + 1] : process.env.PGURL || "").trim();
     if (!url) throw new Error("--local needs --url <postgres-url> or PGURL");
+    assertOwnerSecrets(process.env, { local: true });
     candidates = [{ kind: "local", url }];
+  } else if (args.includes("--preflight")) {
+    // Runs before the build: a release with a missing or short owner secret stops here.
+    const gate = releaseGate(process.env);
+    if (!gate.run) {
+      log(`preflight skipped: ${gate.reason}`);
+      return;
+    }
+    assertOwnerSecrets(process.env);
+    log("preflight: owner secrets present, at least 32 characters, and distinct");
+    return;
   } else if (args.includes("--release")) {
     const gate = releaseGate(process.env);
     if (!gate.run) {
       log(`skipped: ${gate.reason}`);
       return;
     }
+    assertOwnerSecrets(process.env);
     candidates = databaseUrls(process.env);
     if (!candidates.length) throw new Error("production build of main without a database URL; refusing to ship code whose schema cannot be applied");
   } else {
-    throw new Error("usage: --release | --local --url <postgres-url>");
+    throw new Error("usage: --preflight | --release | --local --url <postgres-url>");
   }
 
   const { migrations, suites } = loadManifest();
@@ -372,9 +404,10 @@ async function main() {
   try {
     if (local) await prepareLocal(client, log);
     await posture(client, "before", log);
-    const applied = await applyMigrations(client, migrations, log);
+    const applied = await applyMigrations(client, migrations, log, {
+      beforeCommit: (tx) => installOwnerDecisionSecret(tx, process.env, log, { local }),
+    });
     log(applied.length ? `${applied.length} migration(s) applied` : "nothing to apply");
-    await installOwnerDecisionSecret(client, process.env, log, { local });
     await runSuites(client, suites, log);
     await posture(client, "after", log);
     await documentStructure(client, log);

@@ -65,6 +65,17 @@ export function ownerDecisionAuthFromRequest(
   };
 }
 
+/** Canonical text of effects.amountSAR, matching public.orvanta_owner_decision_amount(). */
+export function ownerDecisionAmountText(effects: Record<string, unknown> | null | undefined): string {
+  const raw = effects?.amountSAR;
+  if (raw === null || raw === undefined || raw === "") return "";
+  // A string must be plain decimal digits, exactly as the SQL function accepts it.
+  if (typeof raw === "string" && !/^[0-9]+(\.[0-9]+)?$/.test(raw)) return "";
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? String(n) : "";
+}
+
+/** v2 payload: the decision text (as SHA-256) and the amount are inside the signature too. */
 export function ownerDecisionPayload(input: {
   id: string;
   tenantId: string;
@@ -75,9 +86,11 @@ export function ownerDecisionPayload(input: {
   userAgent: string;
   ipAddress: string;
   authenticatedAt: string;
+  decisionText: string;
+  amount: string;
 }): string {
   return [
-    "v1",
+    "v2",
     input.id,
     input.tenantId,
     input.decidedBy,
@@ -87,23 +100,27 @@ export function ownerDecisionPayload(input: {
     input.userAgent,
     input.ipAddress,
     input.authenticatedAt,
+    createHash("sha256").update(input.decisionText, "utf8").digest("hex"),
+    input.amount,
   ].join("\n");
 }
 
+export const OWNER_SECRET_MIN_LENGTH = 32;
+
+/** The dedicated decision-signing secret. No fallback to the cookie secret or any other value. */
 export function ownerDecisionSecret(): string {
-  return (process.env.ORVANTA_OWNER_DECISION_SECRET || process.env.ORVANTA_OWNER_COOKIE_SECRET || "").trim();
+  return (process.env.ORVANTA_OWNER_DECISION_SECRET || "").trim();
 }
 
-/** 64-hex HMAC key derived from the configured secret. The raw env value is never
- *  stored or used as the key, so a short cookie secret is still acceptable. */
-export function ownerDecisionHmacKey(configured = ownerDecisionSecret()): string {
-  const raw = configured.trim();
-  if (!raw) throw new Error("owner-decision HMAC secret is not configured");
-  return createHash("sha256").update("orvanta-owner-decision-hmac-v1:" + raw, "utf8").digest("hex");
+/** Fails closed: a missing or short (<32) raw secret is never used. */
+export function requireOwnerDecisionSecret(raw = ownerDecisionSecret()): string {
+  const value = raw.trim();
+  if (value.length < OWNER_SECRET_MIN_LENGTH) throw new Error("ORVANTA_OWNER_DECISION_SECRET is missing or shorter than 32 characters");
+  return value;
 }
 
 export function attestOwnerDecision(payload: string, secret = ownerDecisionSecret()): string {
-  return createHmac("sha256", ownerDecisionHmacKey(secret)).update(payload, "utf8").digest("hex");
+  return createHmac("sha256", requireOwnerDecisionSecret(secret)).update(payload, "utf8").digest("hex");
 }
 
 export function isVerifiedOwnerDecision(d: {

@@ -2,6 +2,7 @@
 -- not duplicate projects, tasks, approvals, audit, events, or outbox records.
 
 begin;
+set local search_path = public, extensions, pg_temp;
 
 do $$
 declare
@@ -123,6 +124,26 @@ begin
      or (select count(*) from public.event_outbox where tenant_id = 'orvanta-execution-test') <> 1 then
     raise exception 'idempotent retry created duplicate execution artifacts';
   end if;
+
+  -- The budget gate (20261206000300) lets a project's approved budget in only with a recorded, verified owner
+  -- decision. The decision goes through the same RPC and attestation the site uses, signed with the installed
+  -- secret, inside this rolled-back transaction.
+  declare
+    v_at text := '2026-12-06T07:41:00.000Z';
+    v_hash text := repeat('ee', 32);
+    v_owner text := 'أحمد ناصر الأحمد';
+    v_effects jsonb := jsonb_build_object('kind', 'PROJECT_BUDGET_APPROVAL', 'projectId', '00000000-0000-4000-8000-000000000202', 'amountSAR', 5000);
+    v_secret text;
+    v_payload text;
+  begin
+    select s.secret into v_secret from orvanta_private.owner_decision_secret s where s.k = 'hmac';
+    if v_secret is null then raise exception 'owner-decision secret is not installed'; end if;
+    v_payload := public.orvanta_owner_decision_payload('od-execution-regression', 'orvanta-execution-test', v_owner, date '2026-12-06',
+      'OWNER_DEVICE', v_hash, 'database-regression/1.0', '203.0.113.9', v_at, 'Atomic approval proof', public.orvanta_owner_decision_amount(v_effects));
+    perform public.orvanta_record_owner_decision('od-execution-regression', 'orvanta-execution-test', v_owner, 'Atomic approval proof', date '2026-12-06',
+      'database-regression', null, v_effects, 'OWNER_DEVICE', v_hash, 'database-regression/1.0', '203.0.113.9', v_at,
+      encode(hmac(v_payload, v_secret, 'sha256'), 'hex'));
+  end;
 
   v_first := public.orvanta_decide_execution_bundle(
     'apr-execution-database-regression',

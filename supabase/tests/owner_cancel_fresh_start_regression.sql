@@ -23,7 +23,7 @@ declare
   v_secret text; v_at text := '2026-12-05T06:43:10.000Z'; v_hash text := repeat('cd', 32); v_payload text; v_att text;
 begin
   select sec.secret into v_secret from orvanta_private.owner_decision_secret sec where sec.k = 'hmac';
-  v_payload := public.orvanta_owner_decision_payload(p_id, p_tenant, p_by, p_on, 'OWNER_DEVICE', v_hash, 'regression/1.0', '203.0.113.10', v_at);
+  v_payload := public.orvanta_owner_decision_payload(p_id, p_tenant, p_by, p_on, 'OWNER_DEVICE', v_hash, 'regression/1.0', '203.0.113.10', v_at, p_text, public.orvanta_owner_decision_amount('{}'::jsonb));
   v_att := encode(hmac(v_payload::bytea, v_secret::bytea, 'sha256'), 'hex');
   perform public.orvanta_record_owner_decision(p_id, p_tenant, p_by, p_text, p_on, p_source, null, '{}'::jsonb, 'OWNER_DEVICE', v_hash, 'regression/1.0', '203.0.113.10', v_at, v_att);
 end
@@ -48,7 +48,7 @@ begin
   perform pg_temp.expect_error(format('update public.projects set status = %L where id = %L', 'ACTIVE', v_project), 'CANCELLED_IS_ARCHIVE');
   perform pg_temp.expect_error(format('update public.projects set approved_budget = 100 where id = %L', v_project), 'CANCELLED_IS_ARCHIVE');
 
-  perform pg_temp.record_owner('od-test', v_tenant, 'session', 'نص القرار', date '2026-12-05', 'Ahmad in Sultan chat');
+  perform pg_temp.record_owner('od-test', v_tenant, 'أحمد ناصر الأحمد', 'نص القرار', date '2026-12-05', 'Ahmad in Sultan chat');
   perform pg_temp.expect_error('update public.company_owner_decisions set decision_text = ''x'' where id = ''od-test''', 'OWNER_DECISIONS_APPEND_ONLY');
   perform pg_temp.expect_error('delete from public.company_owner_decisions where id = ''od-test''', 'OWNER_DECISIONS_APPEND_ONLY');
 
