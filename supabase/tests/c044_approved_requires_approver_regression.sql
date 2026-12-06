@@ -1,6 +1,6 @@
 \set ON_ERROR_STOP on
 
--- Rollback-only. C-044 (migration 20261206000800): no table can be written with an APPROVED
+-- Rollback-only. C-044 (migration 20261206000900): no table can be written with an APPROVED
 -- status without a recorded approver. Proven per table: every public table with a status-like
 -- column carries the rule, and an INSERT of APPROVED with no approver fails on each of them.
 -- The update path and the allowed cases are proven on a scratch table with the same trigger.

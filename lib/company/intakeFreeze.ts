@@ -6,7 +6,7 @@
  *
  * Kill switch, two layers:
  *  - company setting `company.intake_freeze` ({ frozen: true }) written by migration
- *    20261206000800 and by the bridge action owner_close_all; the bridge action
+ *    20261206000900 and by the bridge action owner_close_all; the bridge action
  *    intake_freeze { frozen: false } lifts it (documented in docs/agent-bridge.md);
  *  - the analysis route additionally stays off unless ORVANTA_ANALYZE_ENABLED=1 is set, so it
  *    is stopped by default even if the setting is lifted or unreadable.
