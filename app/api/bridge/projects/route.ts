@@ -99,6 +99,10 @@ const bodySchema = z.discriminatedUnion("action", [
   }),
   /** Owner order 5/12/2026: cancel projects #1-#7, their open steps, pending ideas and spend requests; record the decision and the company start date. Dry run unless apply. */
   z.object({ action: z.literal("owner_cancel_all"), apply: z.boolean().optional(), relayedBy: z.string().trim().min(2).max(40).optional() }),
+  // Owner order 6/12/2026 (C-044): close every transaction and open item; dry run unless apply: true.
+  z.object({ action: z.literal("owner_close_all"), apply: z.boolean().optional(), relayedBy: z.string().trim().min(2).max(40).optional() }),
+  // The intake kill switch (analysis route, daily idea, radar); lifting it needs a later owner order.
+  z.object({ action: z.literal("intake_freeze"), frozen: z.boolean(), note: z.string().trim().min(3).max(300), relayedBy: z.string().trim().min(2).max(40) }),
   /** Majed's regulatory check on a team-generated idea (government relations). Clears it for the Chairman or blocks it; sets no budget and approves nothing. */
   z.object({
     action: z.literal("idea_regulatory_review"),
@@ -144,6 +148,17 @@ export async function POST(req: NextRequest) {
       await hydrateCompany();
       const { ownerCancelAll } = await import("@/lib/company/ownerCancellation");
       return NextResponse.json({ ok: true, result: await ownerCancelAll({ apply: body.apply === true, relayedBy: body.relayedBy }) });
+    }
+    if (body.action === "owner_close_all") {
+      await hydrateCompany();
+      const { ownerCloseAll } = await import("@/lib/company/ownerCloseAll");
+      return NextResponse.json({ ok: true, result: await ownerCloseAll({ apply: body.apply === true, relayedBy: body.relayedBy }) });
+    }
+    if (body.action === "intake_freeze") {
+      const { setIntakeFreeze } = await import("@/lib/company/intakeFreeze");
+      const freeze = await setIntakeFreeze(body.frozen, { setBy: `owner (relayed by ${body.relayedBy})`, note: body.note });
+      await appendWorkEvent({ entityType: "decision", entityId: "company.intake_freeze", actor: body.relayedBy, action: body.frozen ? "intake_freeze_on" : "intake_freeze_off", fromState: null, toState: body.frozen ? "FROZEN" : "OPEN", note: body.note, evidence: null }).catch(() => undefined);
+      return NextResponse.json({ ok: true, result: freeze });
     }
     if (body.action === "owner_execution_policy") {
       const result = await migrateOwnerExecutionPolicy({ apply: body.apply === true, actor: "bridge-master", notify: notifyAgent });

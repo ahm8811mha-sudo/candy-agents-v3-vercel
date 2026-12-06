@@ -195,6 +195,12 @@ export async function startIdeaToInvestmentWorkflow(args: StartWorkflowInput) {
   return { instance: result?.instance || instance, reused: Boolean(result?.reused) };
 }
 
+async function approvingVoters(tenantId: string, decisionId: string): Promise<string[]> {
+  const { data, error } = await requireRuntime().from("decision_approvals").select("approver_id,status").eq("tenant_id", tenantId).eq("decision_id", decisionId);
+  if (error) throw error;
+  return [...new Set((data || []).filter((v) => v.status === "APPROVED" && v.approver_id).map((v) => String(v.approver_id)))];
+}
+
 async function requiredApprovalsSatisfied(tenantId: string, decisionId: string, required: ExecutiveRole[]) {
   if (required.length === 0) return true;
   const supabase = requireRuntime();
@@ -268,7 +274,8 @@ async function executeStep(instance: RuntimeRow, step: StepRow): Promise<{ outpu
         required_approvals: packet.requiredApprovals,
         success_criteria: packet.successCriteria,
         kill_criteria: packet.killCriteria,
-        status: packet.requiredApprovals.length ? "PENDING_APPROVAL" : "APPROVED",
+        // C-044: nobody approved a packet with no approval route, so it is NOT_REQUIRED, never APPROVED.
+        status: packet.requiredApprovals.length ? "PENDING_APPROVAL" : "NOT_REQUIRED",
         review_at: packet.reviewAt,
         created_by: String(prior.actorId || "system"),
         workflow_instance_id: instance.id,
@@ -293,7 +300,11 @@ async function executeStep(instance: RuntimeRow, step: StepRow): Promise<{ outpu
       const required = (prior.requiredApprovals || []) as ExecutiveRole[];
       const approved = await requiredApprovalsSatisfied(instance.tenant_id, decisionId, required);
       if (!approved) return { output: { approvalStatus: "PENDING" }, waiting: true };
-      await supabase.from("decision_packets").update({ status: "APPROVED", updated_at: new Date().toISOString() }).eq("tenant_id", instance.tenant_id).eq("id", decisionId);
+      if (required.length === 0) return { output: { approvalStatus: "NOT_REQUIRED" } };
+      // C-044: the packet names who approved it (the voters of each required role).
+      const approvers = await approvingVoters(instance.tenant_id, decisionId);
+      const { error: approveError } = await supabase.from("decision_packets").update({ status: "APPROVED", approved_by: approvers.join(", ") || null, updated_at: new Date().toISOString() }).eq("tenant_id", instance.tenant_id).eq("id", decisionId);
+      if (approveError) throw approveError;
       return { output: { approvalStatus: "APPROVED", approvedAt: new Date().toISOString() } };
     }
 

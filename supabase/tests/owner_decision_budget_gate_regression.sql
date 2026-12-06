@@ -48,9 +48,9 @@ declare
   v_budget numeric;
   v_status text;
 begin
-  -- A zero budget stays allowed whatever the gate said.
-  insert into public.projects (id, tenant_id, name, request, status, budget, approved_budget, approval_status, financial_snapshot)
-  values (v_zero, v_tenant, 'Zero budget', 'AUTO', 'ACTIVE', 0, 0, 'APPROVED', '{"approval":{"gate":"AUTO","budget":0}}');
+  -- A zero budget stays allowed whatever the gate said (C-044: the approver is still recorded).
+  insert into public.projects (id, tenant_id, name, request, status, budget, approved_budget, approval_status, financial_snapshot, approved_by)
+  values (v_zero, v_tenant, 'Zero budget', 'AUTO', 'ACTIVE', 0, 0, 'APPROVED', '{"approval":{"gate":"AUTO","budget":0}}', 'test-owner');
 
   -- The #7 shape: APPROVED with a positive budget and no owner decision.
   perform pg_temp.expect_error(format(
@@ -124,7 +124,7 @@ begin
   perform pg_temp.record_owner('od-idea-wrong', v_tenant, 'أحمد ناصر الأحمد', 'x', date '2026-12-06', 't', jsonb_build_object('kind', 'IDEA_APPROVAL', 'ideaId', 'idea-other'));
   perform pg_temp.expect_error('update public.company_ideas set status = ''APPROVED'' where id = ''idea-t-ok''', 'TEAM_IDEA_OWNER_DECISION_REQUIRED');
   perform pg_temp.record_owner('od-idea-ok', v_tenant, 'أحمد ناصر الأحمد', 'أعتمد الفكرة', date '2026-12-06', 't', jsonb_build_object('kind', 'IDEA_APPROVAL', 'ideaId', 'idea-t-ok'));
-  update public.company_ideas set status = 'APPROVED' where id = 'idea-t-ok';
+  update public.company_ideas set status = 'APPROVED', approved_by = 'أحمد ناصر الأحمد' where id = 'idea-t-ok';
 
   -- Ideas the owner submits himself are not touched by the team-idea rule.
   insert into public.company_ideas (id, tenant_id, title, status, source, budget_sar, created_at) values ('idea-o-ok', v_tenant, 'o', 'PENDING_APPROVAL', 'OWNER', 900, now());
@@ -139,8 +139,8 @@ declare
   v_pend uuid := gen_random_uuid();
   v_status text;
 begin
-  insert into public.projects (id, tenant_id, name, request, status, budget, approved_budget, approval_status)
-  values (v_id, v_tenant, 'Zero approved', 'x', 'ACTIVE', 0, 0, 'APPROVED');
+  insert into public.projects (id, tenant_id, name, request, status, budget, approved_budget, approval_status, approved_by)
+  values (v_id, v_tenant, 'Zero approved', 'x', 'ACTIVE', 0, 0, 'APPROVED', 'test-owner');
   -- The way the owner's cancellation works: status and approved budget only.
   update public.projects set status = 'CANCELLED', approved_budget = 0 where id = v_id;
   select approval_status into v_status from public.projects where id = v_id;

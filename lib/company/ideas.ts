@@ -333,6 +333,10 @@ export function pickNewSignal(signals: OperatingSignal[], existing: Pick<Idea, "
   return { signal: undefined, skipped };
 }
 export async function generateDailyIdeaCritical(tenantId = getTenantId(), actor = "system", now = new Date()) {
+  // Owner order 6/12/2026 (C-044): the company starts empty; the generator stays stopped until lifted.
+  const { intakeStopped } = await import("./intakeFreeze");
+  const stop = await intakeStopped("daily_idea", tenantId);
+  if (stop.stopped) return { idea: null, created: false, stopped: true, reason: stop.reason || "متوقف بأمر المالك." };
   const existing = await readIdeasCritical(tenantId);
   const dayKey = now.toISOString().slice(0, 10);
   const today = existing.find((i) => i.source === "TEAM" && i.dayKey === dayKey);

@@ -117,7 +117,7 @@ export async function POST(req: NextRequest) {
 
     const { data: allVotes, error: allVotesError } = await supabase
       .from("decision_approvals")
-      .select("required_role,status")
+      .select("required_role,status,approver_id")
       .eq("tenant_id", auth.context.tenantId)
       .eq("decision_id", decisionId);
     if (allVotesError) throw allVotesError;
@@ -129,7 +129,12 @@ export async function POST(req: NextRequest) {
 
     const { error: updateError } = await supabase
       .from("decision_packets")
-      .update({ status: decisionStatus, updated_at: now })
+      // C-044: an APPROVED packet names its approvers.
+      .update({
+        status: decisionStatus,
+        ...(decisionStatus === "APPROVED" ? { approved_by: [...new Set((allVotes || []).filter((v) => v.status === "APPROVED" && v.approver_id).map((v) => String(v.approver_id)))].join(", ") || null } : {}),
+        updated_at: now,
+      })
       .eq("tenant_id", auth.context.tenantId)
       .eq("id", decisionId);
     if (updateError) throw updateError;

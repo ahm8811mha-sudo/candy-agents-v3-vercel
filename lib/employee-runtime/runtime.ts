@@ -111,6 +111,14 @@ function rowToWorkOrder(row: Record<string, unknown>): WorkOrder {
   };
 }
 
+/** C-044: the person who approved the work order (last recorded approval), or null when nobody did. */
+export function recordedApprover(workOrder: Pick<WorkOrder, "approvalStatus" | "context">): string | null {
+  if (workOrder.approvalStatus !== "APPROVED") return null;
+  const approvals = Array.isArray(workOrder.context?.approvals) ? workOrder.context.approvals as Array<Record<string, unknown>> : [];
+  const last = [...approvals].reverse().find((a) => typeof a?.actorId === "string" && String(a.actorId).trim());
+  return last ? String(last.actorId) : null;
+}
+
 function workOrderRow(workOrder: WorkOrder) {
   return {
     id: workOrder.id,
@@ -131,6 +139,7 @@ function workOrderRow(workOrder: WorkOrder) {
     requires_approval: workOrder.requiresApproval,
     approval_tier: workOrder.approvalTier,
     approval_status: workOrder.approvalStatus,
+    approved_by: recordedApprover(workOrder),
     idempotency_key: workOrder.idempotencyKey,
     acceptance_criteria: workOrder.acceptanceCriteria,
     steps: workOrder.steps,
@@ -481,7 +490,9 @@ async function executeTool(workOrder: WorkOrder, step: WorkOrderStep, actor: str
       subtotal_sar: requiredNumber(input.subtotalSAR, "subtotalSAR"),
       tax_sar: requiredNumber(input.taxSAR || 0, "taxSAR", true),
       total_sar: requiredNumber(input.totalSAR, "totalSAR"),
+      // C-044: an APPROVED order names who approved its work order; none recorded → the database refuses it.
       status: "APPROVED",
+      approved_by: recordedApprover(workOrder),
       updated_at: now(),
     }, { onConflict: "tenant_id,request_id" }).select("*").single();
     if (error) throw new Error(error.message);
