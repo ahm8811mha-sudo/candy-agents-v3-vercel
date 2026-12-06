@@ -24,6 +24,7 @@ import pg from "pg";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
 import { diffMigrationChain, versionFromFilename } from "../lib/release/migrationChain.mjs";
 import { ReplayLeftChanges, repairLedgerByReplay } from "../lib/release/migrationReplay.mjs";
 
@@ -308,10 +309,13 @@ export async function verifyReleaseGates(client, {
 async function installOwnerDecisionSecret(client, env, log, { local }) {
   const exists = await client.query("select to_regprocedure('public.orvanta_install_owner_decision_secret(text)') as fn");
   if (!exists.rows[0]?.fn) return;
-  const secret = String(env.ORVANTA_OWNER_DECISION_SECRET || env.ORVANTA_OWNER_COOKIE_SECRET || "").trim();
-  if (local && !secret) return;
-  if (!secret) throw new Error("owner-decision HMAC secret is not configured (ORVANTA_OWNER_DECISION_SECRET or ORVANTA_OWNER_COOKIE_SECRET)");
-  await client.query("select public.orvanta_install_owner_decision_secret($1)", [secret]);
+  const configured = String(env.ORVANTA_OWNER_DECISION_SECRET || env.ORVANTA_OWNER_COOKIE_SECRET || "").trim();
+  if (local && !configured) return;
+  if (!configured) throw new Error("owner-decision HMAC secret is not configured (ORVANTA_OWNER_DECISION_SECRET or ORVANTA_OWNER_COOKIE_SECRET)");
+  // Always install a 64-hex derived key so a short cookie secret still works.
+  // Matches lib/company/ownerDecisionAuth.ts ownerDecisionHmacKey().
+  const key = createHash("sha256").update("orvanta-owner-decision-hmac-v1:" + configured, "utf8").digest("hex");
+  await client.query("select public.orvanta_install_owner_decision_secret($1)", [key]);
   log("owner-decision HMAC secret installed");
 }
 

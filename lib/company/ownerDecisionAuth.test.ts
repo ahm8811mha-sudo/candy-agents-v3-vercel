@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
 import {
   attestOwnerDecision,
+  ownerDecisionHmacKey,
   hashOwnerSessionToken,
   isVerifiedOwnerDecision,
   ownerDecisionAuthFromRequest,
@@ -121,6 +122,16 @@ describe("M11 owner-decision auth (T12, T15, T16) and the site UI path", () => {
       walk(join(root, dir));
     }
     expect(hits).toEqual([]);
+  });
+
+  it("derives a 64-hex HMAC key from a short configured secret", () => {
+    const short = "short-cookie-secret";
+    const key = ownerDecisionHmacKey(short);
+    expect(key).toHaveLength(64);
+    expect(key).not.toEqual(short);
+    const attestation = attestOwnerDecision("v1\ntest", short);
+    expect(attestation).toHaveLength(64);
+    expect(attestation).not.toEqual(key);
   });
 
   it("T16: a hashed session id is not the raw cookie or token", () => {
