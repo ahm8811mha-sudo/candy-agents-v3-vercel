@@ -8,6 +8,11 @@
  */
 import { getSupabaseAdmin } from "../supabase";
 import { getTenantId } from "../tenant";
+import {
+  attestOwnerDecision,
+  ownerDecisionPayload,
+  type OwnerDecisionAuth,
+} from "./ownerDecisionAuth";
 
 export type OwnerDecision = {
   id: string;
@@ -18,6 +23,12 @@ export type OwnerDecision = {
   relayedBy: string | null;
   effects: Record<string, unknown>;
   recordedAt: string | null;
+  authMethod: string | null;
+  sessionIdHash: string | null;
+  userAgent: string | null;
+  ipAddress: string | null;
+  authenticatedAt: string | null;
+  authLegacy: boolean;
 };
 
 export const COMPANY_START_KEY = "company_start_date";
@@ -32,6 +43,12 @@ function rowToDecision(row: Record<string, unknown>): OwnerDecision {
     relayedBy: row.relayed_by ? String(row.relayed_by) : null,
     effects: row.effects && typeof row.effects === "object" ? (row.effects as Record<string, unknown>) : {},
     recordedAt: row.created_at ? String(row.created_at) : null,
+    authMethod: row.auth_method ? String(row.auth_method) : null,
+    sessionIdHash: row.session_id_hash ? String(row.session_id_hash) : null,
+    userAgent: row.user_agent ? String(row.user_agent) : null,
+    ipAddress: row.ip_address ? String(row.ip_address) : null,
+    authenticatedAt: row.authenticated_at ? String(row.authenticated_at) : null,
+    authLegacy: Boolean(row.auth_legacy),
   };
 }
 
@@ -52,19 +69,56 @@ export async function listOwnerDecisions(limit = 50, tenantId = getTenantId()): 
   return (data || []).map((row) => rowToDecision(row as Record<string, unknown>));
 }
 
-/** Idempotent by id: recording the same decision twice returns the stored one. */
-export async function recordOwnerDecision(input: { id: string; text: string; decidedOn: string; source: string; relayedBy?: string | null; effects?: Record<string, unknown> }, tenantId = getTenantId()): Promise<{ decision: OwnerDecision; created: boolean }> {
+/** Idempotent by id: recording the same decision twice returns the stored one.
+ *  Writes only go through orvanta_record_owner_decision with a signed attestation
+ *  of the authenticated session. decided_by is the session name, never a constant. */
+export async function recordOwnerDecision(input: {
+  id: string;
+  text: string;
+  decidedOn: string;
+  source: string;
+  relayedBy?: string | null;
+  effects?: Record<string, unknown>;
+  auth: OwnerDecisionAuth;
+}, tenantId = getTenantId()): Promise<{ decision: OwnerDecision; created: boolean }> {
   const client = getSupabaseAdmin();
   if (!client) throw new Error("يتطلب قاعدة البيانات.");
+  if (!input.auth) throw new Error("يلزم إثبات جلسة رئيس مجلس الإدارة لتسجيل القرار.");
   const existing = await client.from("company_owner_decisions").select("*").eq("tenant_id", tenantId).eq("id", input.id).maybeSingle();
   if (existing.error) throw existing.error;
   if (existing.data) return { decision: rowToDecision(existing.data as Record<string, unknown>), created: false };
-  const { data, error } = await client.from("company_owner_decisions").insert({
-    id: input.id, tenant_id: tenantId, decided_by: "ahmad", decision_text: input.text, decided_on: input.decidedOn,
-    source: input.source, relayed_by: input.relayedBy || null, effects: input.effects || {},
-  }).select("*").single();
+  const decidedBy = input.auth.decidedBy.trim();
+  const payload = ownerDecisionPayload({
+    id: input.id,
+    tenantId,
+    decidedBy,
+    decidedOn: input.decidedOn,
+    authMethod: input.auth.authMethod,
+    sessionIdHash: input.auth.sessionIdHash,
+    userAgent: input.auth.userAgent,
+    ipAddress: input.auth.ipAddress,
+    authenticatedAt: input.auth.authenticatedAt,
+  });
+  const attestation = attestOwnerDecision(payload);
+  const { data, error } = await client.rpc("orvanta_record_owner_decision", {
+    p_id: input.id,
+    p_tenant_id: tenantId,
+    p_decided_by: decidedBy,
+    p_decision_text: input.text,
+    p_decided_on: input.decidedOn,
+    p_source: input.source,
+    p_relayed_by: input.relayedBy || null,
+    p_effects: input.effects || {},
+    p_auth_method: input.auth.authMethod,
+    p_session_id_hash: input.auth.sessionIdHash,
+    p_user_agent: input.auth.userAgent,
+    p_ip_address: input.auth.ipAddress,
+    p_authenticated_at: input.auth.authenticatedAt,
+    p_attestation: attestation,
+  });
   if (error) throw error;
-  return { decision: rowToDecision(data as Record<string, unknown>), created: true };
+  const row = (data || {}) as Record<string, unknown>;
+  return { decision: rowToDecision(row), created: row.created !== false };
 }
 
 /** One setting of the company (the start date, for one); null when never set. */

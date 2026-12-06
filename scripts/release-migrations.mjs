@@ -303,6 +303,18 @@ export async function verifyReleaseGates(client, {
 }
 
 /** What a throwaway database needs before the release chain applies. */
+
+/** Installs the HMAC secret used to attest owner sessions. The value is never logged. */
+async function installOwnerDecisionSecret(client, env, log, { local }) {
+  const exists = await client.query("select to_regprocedure('public.orvanta_install_owner_decision_secret(text)') as fn");
+  if (!exists.rows[0]?.fn) return;
+  const secret = String(env.ORVANTA_OWNER_DECISION_SECRET || env.ORVANTA_OWNER_COOKIE_SECRET || "").trim();
+  if (local && !secret) return;
+  if (!secret) throw new Error("owner-decision HMAC secret is not configured (ORVANTA_OWNER_DECISION_SECRET or ORVANTA_OWNER_COOKIE_SECRET)");
+  await client.query("select public.orvanta_install_owner_decision_secret($1)", [secret]);
+  log("owner-decision HMAC secret installed");
+}
+
 async function prepareLocal(client, log) {
   await client.query(read("supabase/tests/local/bootstrap.sql"));
   const redesign = read("supabase/migrations/20260907122056_idea_foundation_redesign.sql");
@@ -358,6 +370,7 @@ async function main() {
     await posture(client, "before", log);
     const applied = await applyMigrations(client, migrations, log);
     log(applied.length ? `${applied.length} migration(s) applied` : "nothing to apply");
+    await installOwnerDecisionSecret(client, process.env, log, { local });
     await runSuites(client, suites, log);
     await posture(client, "after", log);
     await documentStructure(client, log);

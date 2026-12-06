@@ -23,6 +23,7 @@ import {
 import { authenticateRequest, isAuthEnabled } from "@/lib/auth";
 import { canSignOff, canSignOffMoney } from "@/lib/company/access";
 import { recordBudgetOwnerDecision, recordIdeaOwnerDecision } from "@/lib/company/projectGovernance";
+import { ownerDecisionAuthFromRequest } from "@/lib/company/ownerDecisionAuth";
 import { approvalTierForDecision } from "@/lib/company/governance";
 import { chairmanSpendBlock, approvalVisibleToChairman, readSpendChain, type SpendOption } from "@/lib/company/spendChain";
 import { settleChairmanCommandForSpend } from "@/lib/company/chairmanCommands";
@@ -143,6 +144,7 @@ export async function POST(req: NextRequest) {
 
     // The approver is the signed-in session, never a name the caller sends (C-038).
     const decidedBy = user?.name || "مستخدم غير موثّق";
+    const ownerAuth = ownerDecisionAuthFromRequest(req, user);
     const note = chosenOption
       ? `اختار رئيس مجلس الإدارة الخيار (${chosenOption.key}): ${chosenOption.label}${chosenOption.amountSAR > 0 ? ` · بسقف ${chosenOption.amountSAR} ر.س` : " · بلا صرف"}${body.note ? ` · ${String(body.note)}` : ""}`
       : body.note ? String(body.note) : undefined;
@@ -166,9 +168,11 @@ export async function POST(req: NextRequest) {
     // the database refuses an approved budget above zero without it (20261206000300).
     if (target && decision === "APPROVED" && user?.role === "OWNER") {
       if (isCompanyExecutionApproval(target) && amountSAR > 0) {
-        await recordBudgetOwnerDecision({ kind: "PROJECT_BUDGET_APPROVAL", approvalId: target.id, projectId: String(target.metadata?.entityId || ""), amountSAR, title: target.title, note, sessionName: decidedBy }, auth.context.tenantId);
+        if (!ownerAuth) return NextResponse.json({ ok: false, error: "يلزم جلسة رئيس مجلس الإدارة المصادق عليها لتسجيل قرار الميزانية." }, { status: 403 });
+        await recordBudgetOwnerDecision({ kind: "PROJECT_BUDGET_APPROVAL", approvalId: target.id, projectId: String(target.metadata?.entityId || ""), amountSAR, title: target.title, note, sessionName: decidedBy, auth: ownerAuth }, auth.context.tenantId);
       } else if (target.type === "IDEA" && target.metadata?.ideaId) {
-        await recordIdeaOwnerDecision({ approvalId: target.id, ideaId: String(target.metadata.ideaId), title: target.title, amountSAR, sessionName: decidedBy }, auth.context.tenantId);
+        if (!ownerAuth) return NextResponse.json({ ok: false, error: "يلزم جلسة رئيس مجلس الإدارة المصادق عليها لتسجيل قرار الفكرة." }, { status: 403 });
+        await recordIdeaOwnerDecision({ approvalId: target.id, ideaId: String(target.metadata.ideaId), title: target.title, amountSAR, sessionName: decidedBy, auth: ownerAuth }, auth.context.tenantId);
       }
     }
 
