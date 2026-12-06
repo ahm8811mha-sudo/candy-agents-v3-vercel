@@ -94,9 +94,16 @@ export function ownerDecisionSecret(): string {
   return (process.env.ORVANTA_OWNER_DECISION_SECRET || process.env.ORVANTA_OWNER_COOKIE_SECRET || "").trim();
 }
 
+/** 64-hex HMAC key derived from the configured secret. The raw env value is never
+ *  stored or used as the key, so a short cookie secret is still acceptable. */
+export function ownerDecisionHmacKey(configured = ownerDecisionSecret()): string {
+  const raw = configured.trim();
+  if (!raw) throw new Error("owner-decision HMAC secret is not configured");
+  return createHash("sha256").update("orvanta-owner-decision-hmac-v1:" + raw, "utf8").digest("hex");
+}
+
 export function attestOwnerDecision(payload: string, secret = ownerDecisionSecret()): string {
-  if (secret.length < 32) throw new Error("owner-decision HMAC secret is not configured");
-  return createHmac("sha256", secret).update(payload, "utf8").digest("hex");
+  return createHmac("sha256", ownerDecisionHmacKey(secret)).update(payload, "utf8").digest("hex");
 }
 
 export function isVerifiedOwnerDecision(d: {
