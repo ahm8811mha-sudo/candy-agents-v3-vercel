@@ -39,7 +39,7 @@ test("the five screens are in the navigation and the desk decides a card", async
 test("the live office seats every employee and opens a desk", async ({ page }) => {
   await page.goto("/office");
   await expect(page.getByRole("heading", { name: "المكتب الحي" })).toBeVisible();
-  await expect(page.locator(".ov-deskbtn")).toHaveCount(11);
+  await expect(page.locator(".ov-deskbtn")).toHaveCount(12);
   await page.locator(".ov-deskbtn", { hasText: "سلطان" }).click();
   await expect(page.locator(".ov-panel")).toContainText("سلطان");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);

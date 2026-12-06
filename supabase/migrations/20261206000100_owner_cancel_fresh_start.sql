@@ -91,30 +91,45 @@ create trigger company_owner_decisions_no_change
 -- A cancelled task or project is a read-only archive: it cannot be reopened and a
 -- cancelled project cannot hold an approved budget. Reopening is a deliberate
 -- act by migration, never a side effect of a sweep, a form or a script.
-create or replace function public.orvanta_cancelled_is_archive()
+create or replace function public.orvanta_cancelled_task_is_archive()
 returns trigger
 language plpgsql
 set search_path = public
 as $$
 begin
   if old.status = 'CANCELLED' and new.status is distinct from 'CANCELLED' then
-    raise exception 'CANCELLED_IS_ARCHIVE: % % was cancelled by the owner and cannot be reopened', tg_table_name, old.id
+    raise exception 'CANCELLED_IS_ARCHIVE: task % was cancelled by the owner and cannot be reopened', old.id
       using errcode = 'P0001';
   end if;
-  if tg_table_name = 'projects' and new.status = 'CANCELLED' and coalesce(new.approved_budget, 0) > 0 then
+  return new;
+end
+$$;
+
+create or replace function public.orvanta_cancelled_project_is_archive()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if old.status = 'CANCELLED' and new.status is distinct from 'CANCELLED' then
+    raise exception 'CANCELLED_IS_ARCHIVE: project % was cancelled by the owner and cannot be reopened', old.id
+      using errcode = 'P0001';
+  end if;
+  if new.status = 'CANCELLED' and coalesce(new.approved_budget, 0) > 0 then
     raise exception 'CANCELLED_IS_ARCHIVE: a cancelled project holds no approved budget' using errcode = 'P0001';
   end if;
   return new;
 end
 $$;
-revoke all on function public.orvanta_cancelled_is_archive() from public, anon, authenticated;
+revoke all on function public.orvanta_cancelled_task_is_archive() from public, anon, authenticated;
+revoke all on function public.orvanta_cancelled_project_is_archive() from public, anon, authenticated;
 
 drop trigger if exists orvanta_cancelled_is_archive on public.tasks;
 create trigger orvanta_cancelled_is_archive
   before update of status on public.tasks
-  for each row execute function public.orvanta_cancelled_is_archive();
+  for each row execute function public.orvanta_cancelled_task_is_archive();
 
 drop trigger if exists orvanta_cancelled_is_archive on public.projects;
 create trigger orvanta_cancelled_is_archive
   before update of status, approved_budget on public.projects
-  for each row execute function public.orvanta_cancelled_is_archive();
+  for each row execute function public.orvanta_cancelled_project_is_archive();
