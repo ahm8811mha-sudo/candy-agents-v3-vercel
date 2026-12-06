@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { submitIdea, listIdeas, ensureDailyIdea, addRecommendation, enrichIdea, syncIdeasWithApprovals, ideaStats, _clearIdeas } from "../lib/company/ideas";
+import { regulatoryReviewCleared, submitIdea, listIdeas, ensureDailyIdea, addRecommendation, enrichIdea, syncIdeasWithApprovals, ideaStats, _clearIdeas } from "../lib/company/ideas";
 import { assessIdea, opportunitiesFromRecords } from "../lib/company/ideaAssessment";
 import { listApprovals, decideApproval, _clearApprovals } from "../lib/approvals";
 import { readySpendForDecision } from "./fixtures/readySpend";
@@ -77,5 +77,40 @@ describe("evidence-based ideas", () => {
     expect(assessment.readyForDecision).toBe(true); expect(assessment.projections).toBeNull();
     const idea = submitIdea({ title: "تحسين إجراء", hypothesis: "نختبر إجراءً داخلياً دون إنفاق", budgetSAR: 0, horizonDays: 7, study });
     expect(idea.approvalId).toBeDefined();
+  });
+});
+
+describe("the daily idea generator (C-038): a proposal at budget 0, Majed first, Ahmad last", () => {
+  beforeEach(() => { _clearIdeas(); _clearApprovals(); });
+  it("creates the idea at budget 0 with no approval and no project, whatever cost the signal implies", () => {
+    const idea = ensureDailyIdea(new Date("2026-12-07T08:00:00Z"), signals)!;
+    expect(signals[0].budgetSAR).toBeGreaterThan(0);
+    expect(idea.source).toBe("TEAM");
+    expect(idea.budgetSAR).toBe(0);
+    expect(idea.status).toBe("UNDER_STUDY");
+    expect(idea.status).not.toBe("APPROVED");
+    expect(idea.approvalId).toBeUndefined();
+    expect(idea.executedProjectId).toBeUndefined();
+    expect(idea.aggregate?.regulatoryReview).toEqual({ required: true, by: "majed", status: "PENDING" });
+    expect(listApprovals()).toHaveLength(0);
+  });
+  it("a finished team study does not reach the Chairman without Majed's cleared review", () => {
+    const idea = submitIdea({ title: "فكرة الفريق", hypothesis: "فرضية من بيانات الشركة", budgetSAR: 4000, horizonDays: 14, source: "TEAM", proposedBy: "rased", study: completeStudy });
+    expect(idea.budgetSAR).toBe(0);
+    expect(idea.status).toBe("UNDER_STUDY");
+    expect(regulatoryReviewCleared(idea)).toBe(false);
+    expect(listApprovals()).toHaveLength(0);
+  });
+  it("clearance is Majed's alone and counts only when cleared", () => {
+    const base = { source: "TEAM" as const };
+    expect(regulatoryReviewCleared({ ...base, aggregate: { verdict: "APPROVE", confidence: 1, summary: "", regulatoryReview: { required: true, by: "majed", status: "CLEARED" } } })).toBe(true);
+    expect(regulatoryReviewCleared({ ...base, aggregate: { verdict: "APPROVE", confidence: 1, summary: "", regulatoryReview: { required: true, by: "majed", status: "BLOCKED" } } })).toBe(false);
+    expect(regulatoryReviewCleared({ ...base, aggregate: { verdict: "APPROVE", confidence: 1, summary: "", regulatoryReview: { required: true, by: "majed", status: "PENDING" } } })).toBe(false);
+    expect(regulatoryReviewCleared({ source: "OWNER" })).toBe(true);
+  });
+  it("an idea the owner submits himself keeps his budget and his path", () => {
+    const idea = submitIdea({ title: "فكرة المالك", hypothesis: "فرضية من المالك نفسه", budgetSAR: 12000, horizonDays: 30, study: completeStudy });
+    expect(idea.budgetSAR).toBe(12000);
+    expect(idea.status).toBe("PENDING_APPROVAL");
   });
 });

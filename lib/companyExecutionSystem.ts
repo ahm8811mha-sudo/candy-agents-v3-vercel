@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { calculateFinancials, type Financials } from "./accountingSystem";
-import { evaluateBusiness, type BusinessAlert, type BusinessIntelligence } from "./businessBrain";
+import { evaluateBusiness, withEffectiveBudget, type BusinessAlert, type BusinessIntelligence } from "./businessBrain";
 import { getSupabaseAdmin } from "./supabase";
 import { getMemoryContext } from "./agentMemory";
 import { invalidateCache } from "./cache";
 import { effectiveTier } from "./company/governance";
-import { createExecutionBundle } from "./company/executionRepository";
+import { createExecutionBundle, executionCorrelationId } from "./company/executionRepository";
+import { findDuplicateProjects } from "./company/projectGovernance";
 import { buildInitiativeBlueprint, buildInitiativePlan, initiativePlanAsText, type InitiativeBlueprint, type InitiativePlan } from "./company/initiativePlanning";
 
 type ExecutionProject = { id: string; project_number?: number | null; project_date?: string | null; name: string; status?: string; created_at?: string };
@@ -56,6 +57,10 @@ async function createProjectFlow(
   }
 
   const tier = effectiveTier(initiativePlan.plannedBudget, intelligence.riskLevel);
+  // A default budget the planner added (the text named none) is a proposal for the
+  // Chairman to decide, never the project's budget: the row carries only what was asked.
+  const explicitBudget = Math.max(0, Math.round(Number(intelligence.requestedBudget) || 0));
+  const budgetIsDefault = explicitBudget < 100;
   const execution = await createExecutionBundle({
     source: "company-execution",
     idempotencyKey: options.idempotencyKey || randomUUID(),
@@ -65,13 +70,13 @@ async function createProjectFlow(
       name: projectName,
       request: request.trim(),
       status: "PENDING_APPROVAL",
-      budget: initiativePlan.plannedBudget,
+      budget: budgetIsDefault ? 0 : initiativePlan.plannedBudget,
       approvedBudget: 0,
       healthScore: intelligence.healthScore,
       riskLevel: intelligence.riskLevel,
       approvalStatus: "PENDING",
       strategicDirection: initiativePlan.finalRecommendation,
-      financialSnapshot: { requestedBudget: initiativePlan.plannedBudget, healthScore: intelligence.healthScore, riskLevel: intelligence.riskLevel, confidence: intelligence.confidence, assumptions: intelligence.assumptions, evidence: intelligence.evidence, approval: intelligence.approval, initiativePlan },
+      financialSnapshot: { requestedBudget: budgetIsDefault ? 0 : initiativePlan.plannedBudget, proposedBudgetSAR: initiativePlan.plannedBudget, proposedBudgetIsDefault: budgetIsDefault, healthScore: intelligence.healthScore, riskLevel: intelligence.riskLevel, confidence: intelligence.confidence, assumptions: intelligence.assumptions, evidence: intelligence.evidence, approval: intelligence.approval, initiativePlan },
       nextReviewAt: new Date(Date.now() + initiativePlan.durationDays * 86_400_000).toISOString(),
     },
     tasks: blueprint.tasks,
@@ -93,7 +98,7 @@ async function createProjectFlow(
       requestedRole: tier.approver,
       tier: tier.tier,
       riskLevel: intelligence.riskLevel,
-      metadata: { planVersion: initiativePlan.version, planningMode: initiativePlan.planningMode, durationDays: initiativePlan.durationDays, specialistCount: initiativePlan.specialistPlans.length },
+      metadata: { requestedBudget: initiativePlan.plannedBudget, proposedBudgetIsDefault: budgetIsDefault, planVersion: initiativePlan.version, planningMode: initiativePlan.planningMode, durationDays: initiativePlan.durationDays, specialistCount: initiativePlan.specialistPlans.length },
     },
     audit: { action: "EXECUTION_BUNDLE_CREATED", detail: `تم إنشاء مشروع التنفيذ «${projectName}» مع المهام والمؤشرات والإجراءات في معاملة واحدة.`, tier: tier.tier, metadata: { requestedBudget: initiativePlan.plannedBudget, riskLevel: intelligence.riskLevel, approvalRequired: true } },
   });
@@ -108,9 +113,18 @@ async function createProjectFlow(
 export async function runCompanyExecution(request: string, options: CompanyExecutionOptions = {}): Promise<CompanyExecutionResult> {
   if (!request?.trim()) throw new Error("نص الطلب مطلوب.");
   const financials = await calculateFinancials();
-  const intelligence = evaluateBusiness(request.trim(), financials);
+  // The same request, or the same name, as a live project is not created again: the original is reopened by a decision.
+  const duplicates = await findDuplicateProjects(request.trim(), request.trim().slice(0, 120), {
+    retryCorrelationId: options.idempotencyKey ? executionCorrelationId("company-execution", options.idempotencyKey) : undefined,
+  });
+  if (duplicates.length) {
+    const first = duplicates[0];
+    throw Object.assign(new Error(`الطلب مطابق لمشروع قائم${first.number ? ` (#${first.number})` : ""}: ${first.name.slice(0, 80)}. لا يُنشأ مشروع مكرر؛ يُعاد فتح الأصل بقرار.`), { code: "DUPLICATE_PROJECT", duplicateOf: duplicates });
+  }
+  const baseIntelligence = evaluateBusiness(request.trim(), financials);
   const memoryContext = await getMemoryContext(request.trim());
-  const initiativePlan = await buildInitiativePlan(request.trim(), { requestedBudget: intelligence.requestedBudget, riskLevel: intelligence.riskLevel, financials: financials as unknown as Record<string, unknown>, memoryContext: memoryContext.slice(0, 1800) });
+  const initiativePlan = await buildInitiativePlan(request.trim(), { requestedBudget: baseIntelligence.requestedBudget, riskLevel: baseIntelligence.riskLevel, financials: financials as unknown as Record<string, unknown>, memoryContext: memoryContext.slice(0, 1800) });
+  const intelligence = withEffectiveBudget(baseIntelligence, initiativePlan.plannedBudget);
   const financePlan = initiativePlan.specialistPlans.find((plan) => plan.role === "FINANCE");
   const cfo = [financePlan?.summary, financePlan?.recommendation].filter(Boolean).join("\n\n");
   const ceo = `${initiativePlan.finalRecommendation}\n\n${initiativePlan.rationale.map((item) => `- ${item}`).join("\n")}`;

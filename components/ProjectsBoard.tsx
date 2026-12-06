@@ -76,7 +76,7 @@ type Project = {
   projectNumber: number | null;
   createdAt: string | null;
   budgetSAR: number | null;
-  budget?: { state: "APPROVED" | "NOT_APPROVED" | "PENDING" | "NONE" | "CANCELLED"; requestedSAR: number; approvedSAR: number; label: string };
+  budget?: { state: "APPROVED" | "NOT_APPROVED" | "PENDING" | "NONE" | "CANCELLED" | "UNBACKED"; backed?: boolean; requestedSAR: number; approvedSAR: number; label: string };
   summary: HonestySummary;
   overdueCount: number;
   /** Set when the owner cancelled the project: the archive note, shown read-only. */

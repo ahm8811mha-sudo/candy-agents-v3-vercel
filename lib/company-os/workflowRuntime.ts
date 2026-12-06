@@ -331,9 +331,11 @@ async function executeStep(instance: RuntimeRow, step: StepRow): Promise<{ outpu
         request: input.recommendation,
         status: "ACTIVE",
         budget: input.commitmentSAR || 0,
-        approved_budget: input.approvedBudgetSAR,
+        // The runtime never approves money: it records what was asked. The approved
+        // budget above zero is written only by the owner's decision (C-038).
+        approved_budget: 0,
         risk_level: riskLevel,
-        approval_status: "APPROVED",
+        approval_status: Number(input.approvedBudgetSAR) > 0 || Number(input.commitmentSAR) > 0 ? "PENDING" : "NOT_REQUIRED",
         strategic_direction: input.recommendation,
         next_review_at: input.reviewAt,
       });

@@ -96,7 +96,8 @@ export function canSelfApprove(agentId: string, amountSAR: number): boolean {
 export function canRoleApprove(role: ServerApprovalRole, amountSAR: number): boolean {
   if (!Number.isFinite(amountSAR) || amountSAR < 0) return role === "OWNER";
   if (amountSAR === 0) return role === "OWNER" || role === "ADMIN" || role === "CEO" || role === "STAFF";
-  return role === "OWNER" || role === "ADMIN";
+  // Any amount above zero is the Chairman's alone: not ADMIN, not CEO (C-038).
+  return role === "OWNER";
 }
 
 export function assertCanApprove(role: ServerApprovalRole, amountSAR: number) {

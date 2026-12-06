@@ -34,7 +34,12 @@ create table storage.objects (
 alter table storage.objects enable row level security;
 
 -- The slice of the core tables that orvanta_update_task_status touches.
-create table public.projects (id uuid primary key, tenant_id text not null, name text, request text, status text, approved_budget numeric default 0);
+create table public.projects (
+  id uuid primary key, tenant_id text not null, name text, request text, status text,
+  budget numeric default 0, approved_budget numeric default 0,
+  approval_status text constraint projects_approval_status_check check (approval_status in ('NOT_REQUIRED','PENDING','APPROVED','REJECTED','DEFERRED')),
+  financial_snapshot jsonb default '{}'::jsonb
+);
 create table public.tasks (
   id text primary key,
   tenant_id text not null,
@@ -54,14 +59,17 @@ create table public.audit_log (
   entity_type text, entity_id text, detail text, created_at timestamptz default now(), metadata jsonb
 );
 create table public.company_approvals (
-  id text primary key, tenant_id text, type text, title text, status text,
-  amount numeric, metadata jsonb, created_at timestamptz default now()
+  id text primary key, tenant_id text, type text, title text, detail text, status text,
+  amount numeric, requested_role text, decided_at timestamptz, decided_by text, note text,
+  metadata jsonb, created_at timestamptz default now()
 );
 -- A slice of the ideas board, which 202607170001_idea_execution_link.sql
 -- extends and indexes.
 create table public.company_ideas (
   id text primary key, tenant_id text not null default 'golden-star', title text,
-  status text not null default 'NEW', created_at timestamptz default now()
+  status text not null default 'NEW', source text, budget_sar numeric default 0,
+  recommendations jsonb default '[]'::jsonb, aggregate jsonb default '{}'::jsonb,
+  created_at timestamptz default now()
 );
 
 -- Document tables as database/schema.sql and database/policies.sql leave

@@ -18,11 +18,26 @@ export type IdeaRecommendation = {
   confidence: number; report: string; createdAt: string;
   origin?: "CALCULATION" | "MODEL" | "OWNER_NOTE";
 };
+/**
+ * Majed's regulatory check (government relations). An idea the team generates
+ * waits for it before it can reach the Chairman; the database enforces the same
+ * (TEAM_IDEA_REGULATORY_REVIEW_REQUIRED).
+ */
+export type RegulatoryReviewStatus = "PENDING" | "CLEARED" | "CLEARED_WITH_CONDITIONS" | "BLOCKED";
+export type RegulatoryReview = { required: true; by: "majed"; status: RegulatoryReviewStatus; note?: string; at?: string; recordedBy?: string };
+export const REGULATORY_CLEARED: RegulatoryReviewStatus[] = ["CLEARED", "CLEARED_WITH_CONDITIONS"];
+/** Pure: an owner idea needs no review; a team idea needs Majed's, cleared. */
+export function regulatoryReviewCleared(idea: Pick<Idea, "source" | "aggregate">): boolean {
+  if (idea.source !== "TEAM") return true;
+  const review = idea.aggregate?.regulatoryReview;
+  return Boolean(review && review.by === "majed" && REGULATORY_CLEARED.includes(review.status));
+}
+
 export type Idea = {
   id: string; title: string; hypothesis: string; budgetSAR: number; horizonDays: number;
   source: IdeaSource; proposedBy: string; proposedByName: string; status: IdeaStatus;
   tier: string; tierLabel: string; recommendations: IdeaRecommendation[];
-  aggregate?: { verdict: Verdict; confidence: number; summary: string; narrative?: string; assessment?: IdeaAssessment; generationKey?: string; analysisWarning?: string };
+  aggregate?: { verdict: Verdict; confidence: number; summary: string; narrative?: string; assessment?: IdeaAssessment; generationKey?: string; analysisWarning?: string; regulatoryReview?: RegulatoryReview };
   studyMode?: "LLM" | "HEURISTIC";
   approvalId?: string; dayKey?: string; executedProjectId?: string; createdAt: string;
   revision?: number; decisionStatus?: string;
@@ -188,7 +203,15 @@ function buildIdea(input: SubmitIdeaInput): Idea {
   idea.recommendations = recommendationsFor(idea, assessment);
   summarize(idea, assessment);
   idea.aggregate!.generationKey = input.generationKey;
-  if (assessment.readyForDecision) { idea.status = "PENDING_APPROVAL"; idea.approvalId = "apr-" + idea.id; }
+  // A team idea is a proposal at budget 0 that waits for Majed's regulatory check;
+  // only then can it reach the Chairman (who alone approves it).
+  if (idea.source === "TEAM") {
+    idea.budgetSAR = 0;
+    const t0 = requiredTier(0);
+    idea.tier = t0.tier; idea.tierLabel = t0.label;
+    idea.aggregate!.regulatoryReview = { required: true, by: "majed", status: "PENDING" };
+  }
+  if (assessment.readyForDecision && regulatoryReviewCleared(idea)) { idea.status = "PENDING_APPROVAL"; idea.approvalId = "apr-" + idea.id; }
   return idea;
 }
 async function saveAtomic(idea: Idea, tenantId: string, actor: string, expectedRevision: number | null): Promise<Idea> {
@@ -212,7 +235,7 @@ export async function updateIdeaStudyCritical(id: string, study: IdeaStudyInput,
   // A changed study invalidates the previous model commentary and recommendation notes.
   idea.aggregate = { generationKey: idea.aggregate?.generationKey, verdict: "CONDITIONAL", confidence: 0, summary: "" };
   summarize(idea, assessment);
-  idea.status = assessment.readyForDecision ? "PENDING_APPROVAL" : "UNDER_STUDY";
+  idea.status = assessment.readyForDecision && regulatoryReviewCleared(idea) ? "PENDING_APPROVAL" : "UNDER_STUDY";
   if (idea.status === "PENDING_APPROVAL") idea.approvalId ||= "apr-" + idea.id;
   return saveAtomic(idea, tenantId, actor, idea.revision || 0);
 }
@@ -257,6 +280,25 @@ export async function addRecommendationCritical(id: string, agentId: string, ver
   if (!idea) return null;
   if (["APPROVED", "REJECTED", "CANCELLED"].includes(idea.status)) throw new Error("صدر القرار بالفعل أو أُلغيت الفكرة؛ لا يمكن تغيير توصياتها.");
   addNote(idea, agentId, verdict, note);
+  return saveAtomic(idea, tenantId, actor, idea.revision || 0);
+}
+/**
+ * Majed's regulatory check on a team idea (government relations). Cleared moves
+ * a finished study on to the Chairman; blocked keeps it under study. It never
+ * approves anything and never sets a budget.
+ */
+export async function recordRegulatoryReviewCritical(id: string, review: { status: Exclude<RegulatoryReviewStatus, "PENDING">; note: string }, tenantId = getTenantId(), actor = "majed") {
+  const idea = await getIdeaCritical(id, tenantId);
+  if (!idea) return null;
+  if (idea.source !== "TEAM") throw new Error("المراجعة التنظيمية لأفكار الفريق فقط؛ أفكار المالك لا تمر بها.");
+  if (["APPROVED", "REJECTED", "CANCELLED"].includes(idea.status)) throw new Error("صدر القرار بالفعل أو أُلغيت الفكرة؛ لا تُسجَّل مراجعة جديدة.");
+  const note = review.note.trim();
+  if (note.length < 10) throw new Error("اكتب خلاصة المراجعة التنظيمية (10 أحرف على الأقل).");
+  idea.aggregate ||= { verdict: "CONDITIONAL", confidence: 0, summary: "" };
+  idea.aggregate.regulatoryReview = { required: true, by: "majed", status: review.status, note: note.slice(0, 2000), at: new Date().toISOString(), recordedBy: actor };
+  const ready = Boolean(idea.aggregate.assessment?.readyForDecision) && idea.aggregate.assessment?.version === 2;
+  idea.status = ready && regulatoryReviewCleared(idea) ? "PENDING_APPROVAL" : "UNDER_STUDY";
+  if (idea.status === "PENDING_APPROVAL") idea.approvalId ||= "apr-" + idea.id;
   return saveAtomic(idea, tenantId, actor, idea.revision || 0);
 }
 function addNote(idea: Idea, agentId: string, verdict: Verdict, note: string) {
@@ -310,13 +352,22 @@ export async function generateDailyIdeaCritical(tenantId = getTenantId(), actor 
   const idea = await submitIdeaCritical(signalInput(signal, dayKey, tenantId), tenantId, actor);
   return { idea, created: true, reason: "رُصد اقتراح من بيانات الشركة، ويحتاج استكمال الدراسة قبل الاعتماد." };
 }
-function signalInput(signal: OperatingSignal, dayKey: string, tenantId = getTenantId()): SubmitIdeaInput {
-  return { title: signal.title, hypothesis: signal.hypothesis, budgetSAR: signal.budgetSAR, horizonDays: signal.horizonDays, source: "TEAM", proposedBy: "rased", id: "idea-daily-" + tenantId + "-" + dayKey, dayKey, generationKey: signal.key, study: { demandEvidence: signal.evidence, evidenceSource: signal.source } };
+/**
+ * The daily generator never carries a budget: the cost the signal implies is an
+ * estimate written into the hypothesis, the idea itself is at budget 0 until the
+ * Chairman decides (C-038).
+ */
+export function signalInput(signal: OperatingSignal, dayKey: string, tenantId = getTenantId()): SubmitIdeaInput {
+  const estimate = signal.budgetSAR > 0 ? ` (تقدير التكلفة ${sar.format(signal.budgetSAR)} ر.س للاطلاع فقط؛ الفكرة بلا ميزانية ولا تُعتمد قبل قرار رئيس مجلس الإدارة)` : "";
+  return { title: signal.title, hypothesis: signal.hypothesis + estimate, budgetSAR: 0, horizonDays: signal.horizonDays, source: "TEAM", proposedBy: "rased", id: "idea-daily-" + tenantId + "-" + dayKey, dayKey, generationKey: signal.key, study: { demandEvidence: signal.evidence, evidenceSource: signal.source } };
 }
 export async function assertIdeaDecisionReady(id: string, tenantId = getTenantId()) {
   const idea = await getIdeaCritical(id, tenantId);
   if (!idea?.aggregate?.assessment?.readyForDecision || idea.aggregate.assessment.version !== 2) {
     throw Object.assign(new Error("الدراسة غير مكتملة. استكمل بيانات الفكرة ومصادرها قبل الاعتماد."), { code: "STUDY_REQUIRED", ideaId: id });
+  }
+  if (!regulatoryReviewCleared(idea)) {
+    throw Object.assign(new Error("فكرة الفريق لم تمر بالمراجعة التنظيمية لدى ماجد (العلاقات الحكومية)؛ لا تُعتمد قبلها."), { code: "REGULATORY_REVIEW_REQUIRED", ideaId: id });
   }
   return idea;
 }

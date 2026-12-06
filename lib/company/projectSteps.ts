@@ -23,6 +23,7 @@ import { getSupabaseAdmin } from "../supabase";
 import { getTenantId } from "../tenant";
 import { awaitingChairman, chairmanActionLabels, chairmanCategory, chairmanCategoryLabels, isEmployeeExecuted, isOwnerConfirmed, isRealWorldTask, REAL_WORLD_AGENT_PROGRESS_CAP, summarizeExecutionHonesty, taskExecutionState, type ChairmanCategory, type TaskExecutionState } from "./executionHonesty";
 import { getAgent } from "./agents";
+import { loadOwnerDecisions, ownerDecisionForProject } from "./projectGovernance";
 import { addDays, addWorkingDays, arDate, daysBetween, riyadhToday } from "./riyadhTime";
 
 const agentName = (id: string) => getAgent(id)?.name || id;
@@ -202,11 +203,17 @@ async function loadSteps(tenantId: string, projectIds?: string[]) {
   if (!client) return { client: null, projects: [] as Record<string, unknown>[], tasks: [] as StepRow[] };
   const projects: Record<string, unknown>[] = [];
   for (let offset = 0; ; offset += 250) {
-    let query = client.from("projects").select("id,name,status,project_number,budget,approval_status,approved_budget,created_at").eq("tenant_id", tenantId);
-    if (projectIds?.length) query = query.in("id", projectIds);
-    const { data, error } = await query.order("created_at", { ascending: false }).order("id").range(offset, offset + 249);
+    const read = (columns: string) => {
+      let query = client.from("projects").select(columns).eq("tenant_id", tenantId);
+      if (projectIds?.length) query = query.in("id", projectIds);
+      return query.order("created_at", { ascending: false }).order("id").range(offset, offset + 249);
+    };
+    const base = "id,name,status,project_number,budget,approval_status,approved_budget,created_at,financial_snapshot";
+    let { data, error } = await read(`${base},owner_decision_id`);
+    // Before the C-038 migration is applied the column does not exist: read without it rather than fail.
+    if (error && /owner_decision_id/.test(String(error.message || ""))) ({ data, error } = await read(base));
     if (error) throw error;
-    projects.push(...(data || []));
+    projects.push(...((data || []) as unknown as Record<string, unknown>[]));
     if (!data || data.length < 250) break;
   }
   const tasks: StepRow[] = [];
@@ -413,8 +420,11 @@ export async function projectStepsReport(tenantId = getTenantId(), options: { in
     const key = String(task.project_id || "");
     byProject.set(key, [...(byProject.get(key) || []), task]);
   }
+  const ownerDecisions = await loadOwnerDecisions(tenantId);
   const rows = projects.map((project) => {
     const projectTasks = byProject.get(String(project.id)) || [];
+    const decision = Number(project.approved_budget || 0) > 0 ? ownerDecisionForProject({ id: project.id, approved_budget: project.approved_budget, financial_snapshot: project.financial_snapshot }, ownerDecisions) : null;
+    const budget = projectBudgetState(project, decision);
     const steps = projectTasks.map((task) => stepView(task, today));
     const live = steps.filter((step) => !step.duplicateOf);
     const open = live.filter((step) => OPEN.has(step.status.toUpperCase()));
@@ -424,11 +434,16 @@ export async function projectStepsReport(tenantId = getTenantId(), options: { in
       name: String(project.name || ""),
       status: String(project.status || ""),
       approvalStatus: (project.approval_status as string | null) ?? null,
-      budget: projectBudgetState(project),
+      budget,
       budgetSAR: Number(project.budget || 0) || null,
+      /** The owner's recorded decision behind an approved budget (id, who, when, amount); null when there is none. */
+      decision,
+      /** The id of the owner decision stored on the project row (set by the database when a budget is approved); null when none. */
+      ownerDecisionId: (typeof project.owner_decision_id === "string" && project.owner_decision_id ? project.owner_decision_id : null) ?? decision?.id ?? null,
       /** A project cancelled by the owner's order is a read-only archive (the note and decision id are stored on the project row). */
       archive: String(project.status || "").toUpperCase() === "CANCELLED" ? { readOnly: true, note: CANCELLED_PROJECT_NOTE, decisionId: CANCELLED_DECISION_ID } : null,
-      approvedBudgetSAR: Number(project.approved_budget || 0) || 0,
+      approvedBudgetSAR: budget.approvedSAR,
+      storedApprovedBudgetSAR: Number(project.approved_budget || 0) || 0,
       /** The same honest progress number the projects board shows. */
       progress: summarizeExecutionHonesty(projectTasks.filter((task) => !isDuplicateStep(task))).honestProgress,
       counts: {
@@ -477,8 +492,15 @@ export async function projectDetail(projectId: string, tenantId = getTenantId())
     return m;
   };
   const shapedProject = Object.fromEntries(Object.entries(project as Record<string, unknown>).map(([key, value]) => [key, key === "metadata" ? value : trim(value)]));
+  const ownerDecision = Number((project as Record<string, unknown>).approved_budget || 0) > 0
+    ? ownerDecisionForProject({ id: projectId, approved_budget: (project as Record<string, unknown>).approved_budget, financial_snapshot: (project as Record<string, unknown>).financial_snapshot }, await loadOwnerDecisions(tenantId))
+    : null;
+  const storedDecisionId = (project as Record<string, unknown>).owner_decision_id;
   return {
     project: shapedProject,
+    /** The owner's recorded decision behind the approved budget; null when the approved budget is 0. */
+    decision: ownerDecision,
+    ownerDecisionId: (typeof storedDecisionId === "string" && storedDecisionId ? storedDecisionId : null) ?? ownerDecision?.id ?? null,
     steps: ((rows || []) as Array<Record<string, unknown>>).map((row) => ({ ...Object.fromEntries(Object.entries(row).map(([key, value]) => [key, key === "metadata" ? strip(value) : trim(value)])) })),
   };
 }
@@ -1321,10 +1343,12 @@ export async function teamStepsOverview(tenantId = getTenantId()) {
 export const TEAM_OVERVIEW_AGENTS = new Set(["sultan", "diwan"]);
 
 export type ProjectBudgetState = {
-  state: "APPROVED" | "NOT_APPROVED" | "PENDING" | "NONE" | "CANCELLED";
+  state: "APPROVED" | "NOT_APPROVED" | "PENDING" | "NONE" | "CANCELLED" | "UNBACKED";
   requestedSAR: number;
   approvedSAR: number;
   label: string;
+  /** True when no approved money is claimed, or the claimed money is backed by the owner's recorded decision. */
+  backed: boolean;
 };
 
 const LIVE_PROJECT = new Set(["ACTIVE", "IN_PROGRESS", "OPEN", "RESULTS_READY", "EXECUTING", "PLANNING"]);
@@ -1335,23 +1359,35 @@ const LIVE_PROJECT = new Set(["ACTIVE", "IN_PROGRESS", "OPEN", "RESULTS_READY", 
  * database; showing that as a bare "REJECTED" next to "ACTIVE" read as a
  * contradiction. It is: active, budget not approved, 0 SAR approved.
  */
-export function projectBudgetState(project: { status?: unknown; approval_status?: unknown; approved_budget?: unknown; budget?: unknown }): ProjectBudgetState {
+export function projectBudgetState(
+  project: { status?: unknown; approval_status?: unknown; approved_budget?: unknown; budget?: unknown },
+  /** The owner's recorded decision for this project. Without it an approved budget above zero is shown as unbacked. */
+  decision?: { id: string } | null,
+): ProjectBudgetState {
   const status = String(project.status || "").toUpperCase();
   const approval = String(project.approval_status || "").toUpperCase();
   const requestedSAR = Number(project.budget || 0) || 0;
-  const approvedSAR = approval === "APPROVED" ? Number(project.approved_budget || 0) || requestedSAR : 0;
+  // The approved figure is the stored approved budget only; it never falls back
+  // to the requested amount (that fallback showed AUTO-gated projects as funded).
+  const storedSAR = approval === "APPROVED" ? Number(project.approved_budget || 0) || 0 : 0;
   const money = (value: number) => `${Math.round(value).toLocaleString("en-US")} ر.س`;
   // Cancelled by the owner's order: nothing is approved, whatever the old approval row says.
-  if (status === "CANCELLED") return { state: "CANCELLED", requestedSAR, approvedSAR: 0, label: "ملغى بأمر المالك — الميزانية المعتمدة 0 ر.س" };
-  if (approval === "APPROVED") return { state: "APPROVED", requestedSAR, approvedSAR, label: `الميزانية معتمدة: ${money(approvedSAR)}` };
-  if (approval === "PENDING" || approval === "DEFERRED") return { state: "PENDING", requestedSAR, approvedSAR: 0, label: `الميزانية بانتظار الاعتماد (${money(requestedSAR)})` };
+  if (status === "CANCELLED") return { state: "CANCELLED", requestedSAR, approvedSAR: 0, backed: true, label: "ملغى بأمر المالك — الميزانية المعتمدة 0 ر.س" };
+  if (approval === "APPROVED") {
+    // A status or a stored number is not an approval: only the owner's recorded decision is (C-038).
+    if (storedSAR > 0 && !decision) {
+      return { state: "UNBACKED", requestedSAR, approvedSAR: 0, backed: false, label: `موقوف حكمًا: ${money(storedSAR)} مسجّلة معتمدة بلا قرار مسجّل من رئيس مجلس الإدارة (تُعرض 0 ر.س)` };
+    }
+    return { state: "APPROVED", requestedSAR, approvedSAR: storedSAR, backed: true, label: `الميزانية معتمدة: ${money(storedSAR)}` };
+  }
+  if (approval === "PENDING" || approval === "DEFERRED") return { state: "PENDING", requestedSAR, approvedSAR: 0, backed: true, label: `الميزانية بانتظار الاعتماد (${money(requestedSAR)})` };
   if (approval === "REJECTED") {
     if (LIVE_PROJECT.has(status)) {
-      return { state: "NOT_APPROVED", requestedSAR, approvedSAR: 0, label: `المشروع نشط بلا صرف — الميزانية غير معتمدة (المعتمد 0 ر.س${requestedSAR ? `، والمطلوب سابقاً ${money(requestedSAR)} رُفض` : ""})` };
+      return { state: "NOT_APPROVED", requestedSAR, approvedSAR: 0, backed: true, label: `المشروع نشط بلا صرف — الميزانية غير معتمدة (المعتمد 0 ر.س${requestedSAR ? `، والمطلوب سابقاً ${money(requestedSAR)} رُفض` : ""})` };
     }
-    return { state: "NOT_APPROVED", requestedSAR, approvedSAR: 0, label: "الميزانية غير معتمدة" };
+    return { state: "NOT_APPROVED", requestedSAR, approvedSAR: 0, backed: true, label: "الميزانية غير معتمدة" };
   }
-  return { state: "NONE", requestedSAR, approvedSAR: 0, label: requestedSAR ? `ميزانية مقترحة ${money(requestedSAR)} غير معروضة للاعتماد` : "بلا ميزانية (لا صرف)" };
+  return { state: "NONE", requestedSAR, approvedSAR: 0, backed: true, label: requestedSAR ? `ميزانية مقترحة ${money(requestedSAR)} غير معروضة للاعتماد` : "بلا ميزانية (لا صرف)" };
 }
 
 

@@ -27,6 +27,10 @@ export async function GET(req: NextRequest) {
   try {
     const projectId = req.nextUrl.searchParams.get("projectId") || undefined;
     const includeOutputs = req.nextUrl.searchParams.get("outputs") === "1";
+    if (projectId && req.nextUrl.searchParams.get("trace") === "1") {
+      const { traceProject } = await import("@/lib/company/projectGovernance");
+      return NextResponse.json({ ok: true, ...(await traceProject(projectId)) });
+    }
     if (projectId && req.nextUrl.searchParams.get("detail") === "1") {
       const { projectDetail } = await import("@/lib/company/projectSteps");
       return NextResponse.json({ ok: true, ...(await projectDetail(projectId)) });
@@ -95,6 +99,14 @@ const bodySchema = z.discriminatedUnion("action", [
   }),
   /** Owner order 5/12/2026: cancel projects #1-#7, their open steps, pending ideas and spend requests; record the decision and the company start date. Dry run unless apply. */
   z.object({ action: z.literal("owner_cancel_all"), apply: z.boolean().optional(), relayedBy: z.string().trim().min(2).max(40).optional() }),
+  /** Majed's regulatory check on a team-generated idea (government relations). Clears it for the Chairman or blocks it; sets no budget and approves nothing. */
+  z.object({
+    action: z.literal("idea_regulatory_review"),
+    ideaId: z.string().trim().min(3).max(180),
+    status: z.enum(["CLEARED", "CLEARED_WITH_CONDITIONS", "BLOCKED"]),
+    note: z.string().trim().min(10).max(3000),
+    reviewedBy: z.literal("majed"),
+  }),
   z.object({
     action: z.literal("spend_step"),
     projectId: z.string().trim().min(3).max(120),
@@ -115,6 +127,12 @@ export async function POST(req: NextRequest) {
     if (body.action === "owner_relayed_reject") {
       await hydrateCompany();
       return NextResponse.json({ ok: true, result: await recordRelayedOwnerRejection(body) });
+    }
+    if (body.action === "idea_regulatory_review") {
+      const { recordRegulatoryReviewCritical } = await import("@/lib/company/ideas");
+      const idea = await recordRegulatoryReviewCritical(body.ideaId, { status: body.status, note: body.note }, undefined, "majed");
+      if (!idea) return NextResponse.json({ ok: false, error: "الفكرة غير موجودة." }, { status: 404 });
+      return NextResponse.json({ ok: true, result: { ideaId: idea.id, status: idea.status, regulatoryReview: idea.aggregate?.regulatoryReview } });
     }
     if (body.action === "link_radar_projects") {
       await hydrateCompany();

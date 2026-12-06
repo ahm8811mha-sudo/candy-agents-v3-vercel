@@ -21,7 +21,8 @@ import {
   isCompanyExecutionApproval,
 } from "@/lib/company/governedApprovalExecution";
 import { authenticateRequest, isAuthEnabled } from "@/lib/auth";
-import { canSignOff } from "@/lib/company/access";
+import { canSignOff, canSignOffMoney } from "@/lib/company/access";
+import { recordBudgetOwnerDecision, recordIdeaOwnerDecision } from "@/lib/company/projectGovernance";
 import { approvalTierForDecision } from "@/lib/company/governance";
 import { chairmanSpendBlock, approvalVisibleToChairman, readSpendChain, type SpendOption } from "@/lib/company/spendChain";
 import { settleChairmanCommandForSpend } from "@/lib/company/chairmanCommands";
@@ -98,6 +99,12 @@ export async function POST(req: NextRequest) {
     const user = auth.context.actor;
     const access = canSignOff(user.role, tier);
     if (!access.allowed) return NextResponse.json({ ok: false, error: access.reason }, { status: 403 });
+    // Money is the Chairman's alone: only a signed-in OWNER session approves an amount above zero (C-038).
+    const amountSAR = Math.max(Number(target.amount) || 0, Number(target.metadata?.requestedBudget) || 0, chosenOption?.amountSAR || 0);
+    if (decision === "APPROVED") {
+      const money = canSignOffMoney(user?.role ?? null, amountSAR);
+      if (!money.allowed) return NextResponse.json({ ok: false, error: money.reason }, { status: 403 });
+    }
     if (decision === "APPROVED" && target.type === "IDEA" && target.status !== "APPROVED") {
       await assertIdeaDecisionReady(String(target.metadata?.ideaId || ""), auth.context.tenantId);
     }
@@ -134,7 +141,8 @@ export async function POST(req: NextRequest) {
     // F2 — enforce the authority matrix in the API, not just the UI.
     // Read-through lookup: the item may live on another serverless instance.
 
-    const decidedBy = user?.name || String(body.decidedBy || "المالك");
+    // The approver is the signed-in session, never a name the caller sends (C-038).
+    const decidedBy = user?.name || "مستخدم غير موثّق";
     const note = chosenOption
       ? `اختار رئيس مجلس الإدارة الخيار (${chosenOption.key}): ${chosenOption.label}${chosenOption.amountSAR > 0 ? ` · بسقف ${chosenOption.amountSAR} ر.س` : " · بلا صرف"}${body.note ? ` · ${String(body.note)}` : ""}`
       : body.note ? String(body.note) : undefined;
@@ -152,6 +160,16 @@ export async function POST(req: NextRequest) {
         actorRole: user?.role || (!isAuthEnabled() ? "OWNER" : null),
         decision,
       });
+    }
+
+    // The owner's decision is recorded in his name BEFORE any approved budget is written;
+    // the database refuses an approved budget above zero without it (20261206000300).
+    if (target && decision === "APPROVED" && user?.role === "OWNER") {
+      if (isCompanyExecutionApproval(target) && amountSAR > 0) {
+        await recordBudgetOwnerDecision({ kind: "PROJECT_BUDGET_APPROVAL", approvalId: target.id, projectId: String(target.metadata?.entityId || ""), amountSAR, title: target.title, note, sessionName: decidedBy }, auth.context.tenantId);
+      } else if (target.type === "IDEA" && target.metadata?.ideaId) {
+        await recordIdeaOwnerDecision({ approvalId: target.id, ideaId: String(target.metadata.ideaId), title: target.title, amountSAR, sessionName: decidedBy }, auth.context.tenantId);
+      }
     }
 
     if (target && isCompanyExecutionApproval(target)) {
@@ -262,7 +280,7 @@ export async function POST(req: NextRequest) {
     const typed = error as Error & { code?: string; decision?: unknown };
     return NextResponse.json(
       { ok: false, code: typed.code, policy: typed.decision, error: typed.message || "Approval action failed" },
-      { status: ["OWNER_ABSENCE_ESCALATION", "STUDY_REQUIRED"].includes(typed.code || "") ? 409 : 500 }
+      { status: ["OWNER_ABSENCE_ESCALATION", "STUDY_REQUIRED", "REGULATORY_REVIEW_REQUIRED"].includes(typed.code || "") ? 409 : 500 }
     );
   }
 }

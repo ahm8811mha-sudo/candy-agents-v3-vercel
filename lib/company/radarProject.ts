@@ -35,8 +35,11 @@ export async function ensureRadarProject(input: {
     request: (input.request || `طلب صرف من رادار الفرص (${input.amountSAR} ر.س). المشروع يتبع قرار رئيس مجلس الإدارة على الطلب.`).slice(0, 2000),
     status: status.status,
     approval_status: status.approval_status,
-    budget: input.amountSAR,
+    // The radar's amount belongs to its spend request, which only the Chairman decides.
+    // The proposal project carries no budget and is never created as approved (C-038).
+    budget: 0,
     approved_budget: 0,
+    financial_snapshot: { proposedBudgetSAR: input.amountSAR, proposedBudgetIsDefault: true, source: "opportunity_radar", radarRunId: input.runId },
     risk_level: input.riskLevel || "MEDIUM",
     strategic_direction: `radar-run:${input.runId}`,
   });

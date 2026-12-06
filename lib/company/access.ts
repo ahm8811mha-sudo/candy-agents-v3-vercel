@@ -46,3 +46,15 @@ export function canSignOff(role: UserRole | null, tier: string): AccessDecision 
   }
   return { allowed: true, reason: "مصرّح.", requiredRole };
 }
+
+/**
+ * Money is the Chairman's alone (C-038). An amount above zero is approved only
+ * by a signed-in OWNER session: not ADMIN, not CEO, and never through the
+ * single-owner fallback that lets an unauthenticated caller pass as the owner.
+ */
+export function canSignOffMoney(role: UserRole | null, amountSAR: number): AccessDecision {
+  if (!(amountSAR > 0)) return { allowed: true, reason: "لا مبلغ في هذا القرار.", requiredRole: "OWNER" };
+  if (!role) return { allowed: false, reason: "يلزم تسجيل الدخول بجلسة رئيس مجلس الإدارة لاعتماد أي مبلغ.", requiredRole: "OWNER" };
+  if (role !== "OWNER") return { allowed: false, reason: "اعتماد أي مبلغ فوق صفر لرئيس مجلس الإدارة وحده.", requiredRole: "OWNER" };
+  return { allowed: true, reason: "جلسة رئيس مجلس الإدارة.", requiredRole: "OWNER" };
+}
