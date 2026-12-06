@@ -11,6 +11,11 @@ begin
 end
 $$;
 
+-- Supabase gives service_role every privilege on each new public table; without this the throwaway
+-- database hides grants that production has (the C-044 owner_sessions suite failed there for that reason).
+alter default privileges in schema public grant all on tables to service_role;
+alter default privileges in schema public grant all on sequences to service_role;
+
 create schema if not exists auth;
 create or replace function auth.jwt() returns jsonb language sql stable as $$ select null::jsonb $$;
 create or replace function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
