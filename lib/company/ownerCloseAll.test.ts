@@ -37,3 +37,15 @@ describe("owner close-all 6/12 (C-044)", () => {
     expect(analyzeEnvEnabled({ ORVANTA_ANALYZE_ENABLED: "1" })).toBe(true);
   });
 });
+
+describe("legacy APPROVED rows (C-044)", () => {
+  it("treats audit-history tables as records, not approvals", async () => {
+    const { AUDIT_HISTORY_TABLE } = await import("./ownerCloseAll");
+    expect(AUDIT_HISTORY_TABLE.test("decision_audit_log")).toBe(true);
+    expect(AUDIT_HISTORY_TABLE.test("audit_log")).toBe(true);
+    expect(AUDIT_HISTORY_TABLE.test("orvanta_work_events")).toBe(true);
+    expect(AUDIT_HISTORY_TABLE.test("business_actions")).toBe(false);
+    expect(AUDIT_HISTORY_TABLE.test("company_approvals")).toBe(false);
+    expect(AUDIT_HISTORY_TABLE.test("daily_logs")).toBe(false);
+  });
+});

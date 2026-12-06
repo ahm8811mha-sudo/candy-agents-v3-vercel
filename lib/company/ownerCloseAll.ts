@@ -93,6 +93,51 @@ export const CLOSE_SPECS: CloseSpec[] = [
   { table: "opportunity_radar_runs", category: "analysis", statusCols: ["status"], openOnly: ["PROPOSED", "PENDING", "APPROVED"], targets: ["ARCHIVED", "CLOSED", "REJECTED", "CANCELLED"] },
 ];
 
+const APPROVER_COLS = ["approved_by", "decided_by", "approver_id", "reviewed_by", "owner_decision_id"];
+/** Append-only history tables: an APPROVED value there records a past event, it is not an approval; never rewritten, always listed. */
+export const AUDIT_HISTORY_TABLE = /(^|_)(audit|history)(_|$)|_events$|^(activity|ai|company|external_sync|gov_document_access)_logs$/;
+/** Never written by the order. */
+const NEVER_TOUCH = new Set(["company_policies", "company_policy_versions", "company_owner_decisions"]);
+const hasApprover = (row: Row) => APPROVER_COLS.some((a) => String(row[a] ?? "").trim() !== "");
+
+type Coverage = { table_name: string; status_columns: string[]; approver_columns: string[]; rule_installed: boolean };
+
+/**
+ * C-044: a legacy row still reading APPROVED with no recorded approver is closed under the same
+ * note (that status column to CANCELLED, or REJECTED / VOID where the table's CHECK demands),
+ * the previous value kept in metadata and audit_log. Audit-history tables are not rewritten.
+ */
+async function closeLegacyApproved(client: Client, tenantId: string, apply: boolean, now: string) {
+  const { data, error } = await client.rpc("orvanta_approver_rule_coverage");
+  if (error) return { error: error.message, closed: 0, planned: 0, byTable: {} as Record<string, number>, failures: [] as Array<{ table: string; id: string; error: string }> };
+  const byTable: Record<string, number> = {};
+  const failures: Array<{ table: string; id: string; error: string }> = [];
+  let closed = 0;
+  let planned = 0;
+  for (const c of (data || []) as Coverage[]) {
+    if (NEVER_TOUCH.has(c.table_name) || AUDIT_HISTORY_TABLE.test(c.table_name)) continue;
+    for (const col of c.status_columns) {
+      const { data: rows, error: readError } = await client.from(c.table_name).select("*").eq(col, "APPROVED").limit(1000);
+      if (readError) continue;
+      const legacy = ((rows || []) as Row[]).filter((row) => row.id != null && !hasApprover(row) && (!("tenant_id" in row) || row.tenant_id === tenantId || row.tenant_id == null));
+      planned += legacy.length;
+      if (!apply) { if (legacy.length) byTable[`${c.table_name}.${col}`] = legacy.length; continue; }
+      const spec: CloseSpec = { table: c.table_name, category: "approval", statusCols: [col], openOnly: ["APPROVED"], targets: ["CANCELLED", "REJECTED", "VOID", "CLOSED"] };
+      const audits: Row[] = [];
+      for (const row of legacy) {
+        const res = await closeRow(client, spec, row, "tenant_id" in row, tenantId, now, null);
+        if (res.target) {
+          closed += 1;
+          byTable[`${c.table_name}.${col}`] = (byTable[`${c.table_name}.${col}`] || 0) + 1;
+          audits.push({ ...closeAudit(c.table_name, row, col, "APPROVED", res.target, tenantId, now, { legacyApprovedWithoutApprover: true }), id: auditId(`${c.table_name}-${col}-legacy`, String(row.id)) });
+        } else failures.push({ table: c.table_name, id: String(row.id), error: res.error || "unknown" });
+      }
+      await writeAudit(client, audits);
+    }
+  }
+  return { closed, planned, byTable, failures };
+}
+
 /** Not closed by the order, reported for transparency. */
 export const UNTOUCHED_TABLES = ["company_policies", "company_policy_versions", "company_meetings", "gov_documents", "gov_renewal_tasks", "accounting_journal_entries (POSTED)", "inventory_items", "employees", "company_owner_decisions"];
 
@@ -282,15 +327,20 @@ export async function ownerCloseAll(options: { apply?: boolean; relayedBy?: stri
     await writeAudit(client, audits);
   }
 
+  // 5. Legacy APPROVED rows that name no approver (C-044), in every table the rule covers.
+  const legacyApproved = await closeLegacyApproved(client, tenantId, apply, now);
+
   const counts: Record<string, number> = {};
   for (const t of tables) counts[t.table] = apply ? t.closed : t.open;
   counts.company_approvals = apply ? approvalsClosed : approvals.length;
   counts.chairman_commands = apply ? commandsClosed : openCommands.length;
+  counts.legacy_approved_without_approver = apply ? legacyApproved.closed : legacyApproved.planned;
   const byCategory: Record<string, number> = {};
   for (const t of tables) byCategory[t.category] = (byCategory[t.category] || 0) + (apply ? t.closed : t.open);
   byCategory.approval = (byCategory.approval || 0) + counts.company_approvals;
   byCategory.inbox = (byCategory.inbox || 0) + counts.chairman_commands;
-  const failures = tables.flatMap((t) => t.failures.map((f) => ({ table: t.table, ...f })));
+  byCategory.legacyApproved = counts.legacy_approved_without_approver;
+  const failures = [...tables.flatMap((t) => t.failures.map((f) => ({ table: t.table, ...f }))), ...legacyApproved.failures];
 
   if (apply) {
     await setSetting(CLOSE_RESULT_KEY, { orderRef: CLOSE_ORDER_REF, order: CLOSE_ORDER_TEXT, source: CLOSE_ORDER_SOURCE, note: CLOSE_NOTE, appliedAt: now, counts, byCategory, failures: failures.length }, { setBy: `owner (relayed by ${options.relayedBy || "sultan"})`, note: CLOSE_NOTE }, tenantId);
@@ -299,14 +349,13 @@ export async function ownerCloseAll(options: { apply?: boolean; relayedBy?: stri
 
   return {
     applied: apply, note: CLOSE_NOTE, orderRef: CLOSE_ORDER_REF, order: CLOSE_ORDER_TEXT, source: CLOSE_ORDER_SOURCE, at: now,
-    intakeFreeze: freeze, counts, byCategory, failures,
+    intakeFreeze: freeze, counts, byCategory, failures, legacyApproved,
     tables: tables.map(({ ids, ...rest }) => ({ ...rest, ids: ids.slice(0, 50) })),
     approvals: approvalPlan, commands: openCommands.map((r) => ({ id: r.id, status: r.status })),
     untouched: UNTOUCHED_TABLES,
   };
 }
 
-const APPROVER_COLS = ["approved_by", "decided_by", "approver_id", "reviewed_by", "owner_decision_id"];
 
 /** Read-only proof for the bridge (?view=closure). Never writes. */
 export async function closureReport(tenantId = getTenantId()) {
@@ -344,7 +393,7 @@ export async function closureReport(tenantId = getTenantId()) {
 
   // The DB rule (C-044) and any APPROVED row that names no approver, across every covered table.
   const { data: coverage, error: coverageError } = await client.rpc("orvanta_approver_rule_coverage");
-  const coverageRows = (coverage || []) as Array<{ table_name: string; status_columns: string[]; approver_columns: string[]; rule_installed: boolean }>;
+  const coverageRows = (coverage || []) as Coverage[];
   const approvedWithoutApprover: Array<{ table: string; column: string; id: string; status: string }> = [];
   // Exempt only when the row carries an explicit closure label (archived by an owner order,
   // closed by this order, or marked LEGACY); each is listed, none is hidden.
@@ -354,9 +403,9 @@ export async function closureReport(tenantId = getTenantId()) {
       const { data, error } = await client.from(c.table_name).select("*").eq(col, "APPROVED").limit(500);
       if (error) continue;
       for (const row of (data || []) as Row[]) {
-        if (APPROVER_COLS.some((a) => String(row[a] ?? "").trim() !== "")) continue;
+        if (hasApprover(row)) continue;
         const meta = asMeta(row.metadata);
-        const label = meta.ownerClose ? "ownerClose" : meta.archived ? `archived:${String(asMeta(meta.archived).reason || "")}` : (row.auth_legacy === true || upper(meta.label) === "LEGACY") ? "LEGACY" : "";
+        const label = AUDIT_HISTORY_TABLE.test(c.table_name) ? "LEGACY:audit-history (append-only record of a past event, not an approval; not rewritten)" : meta.ownerClose ? "ownerClose" : meta.archived ? `archived:${String(asMeta(meta.archived).reason || "")}` : (row.auth_legacy === true || upper(meta.label) === "LEGACY") ? "LEGACY" : "";
         const entry = { table: c.table_name, column: col, id: String(row.id ?? row.key ?? "?"), status: String(row[col]) };
         if (label) legacyApprovedExempt.push({ ...entry, label }); else approvedWithoutApprover.push(entry);
       }
