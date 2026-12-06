@@ -37,6 +37,7 @@ import { useLiveRefresh } from "@/lib/useLiveRefresh";
 import { commandStatusLabel } from "@/lib/company/commandStatusLabel";
 import Link from "next/link";
 import { roleLabel, typeLabel } from "@/lib/i18n/arLabels";
+import { itemMoney, shortcutOutcome } from "@/lib/inboxShortcuts";
 
 type InboxItem = {
   id: string;
@@ -101,6 +102,8 @@ export default function InboxCenter() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [panel, setPanel] = useState<"none" | "defer" | "note" | "forward">("none");
   const [noteText, setNoteText] = useState("");
+  // A shortcut only opens this; the decision is made by its confirm button.
+  const [confirmShortcut, setConfirmShortcut] = useState<{ item: InboxItem; action: "APPROVED" | "REJECTED" } | null>(null);
   const [minDeferDate, setMinDeferDate] = useState("");
   const [deferReason, setDeferReason] = useState("");
   const [deferDate, setDeferDate] = useState("");
@@ -302,18 +305,27 @@ export default function InboxCenter() {
       const target = event.target as HTMLElement | null;
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
-      if (!selected || busy) return;
       const key = event.key.toLowerCase();
+      if (confirmShortcut) {
+        // While the confirmation is open only Escape does anything: no key confirms.
+        if (key === "escape") { event.preventDefault(); setConfirmShortcut(null); }
+        return;
+      }
+      if (!selected || busy) return;
       if (key === "arrowdown" || key === "j") { event.preventDefault(); move(1); }
       else if (key === "arrowup" || key === "k") { event.preventDefault(); move(-1); }
-      else if (key === "a") { event.preventDefault(); void approve(selected); }
-      else if (key === "r") { event.preventDefault(); void reject(selected); }
+      else if (key === "a" || key === "r") {
+        event.preventDefault();
+        const outcome = shortcutOutcome(key, { id: selected.id, title: selected.title, amount: selected.amount, metadata: selected.metadata });
+        if (outcome.kind === "blocked") setExecMsg({ text: outcome.reason, ok: false });
+        else if (outcome.kind === "confirm") setConfirmShortcut({ item: selected, action: outcome.action });
+      }
       else if (key === "d" && selected.actionsVia === "approvals") { event.preventDefault(); openDefer(); }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, busy, move, panel]);
+  }, [selected, busy, move, panel, confirmShortcut]);
 
   function select(item: InboxItem) {
     setSelectedId(item.id);
@@ -325,6 +337,33 @@ export default function InboxCenter() {
 
   return (
     <main className="page-wrap">
+      {confirmShortcut && (
+        <div className="decide-confirm-backdrop" style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.45)", display: "grid", placeItems: "center", zIndex: 50 }}>
+          <div role="dialog" aria-modal="true" aria-label="تأكيد القرار" className="decide-panel" style={{ background: "var(--surface, #fff)", padding: 24, borderRadius: 12, maxWidth: 440, width: "calc(100% - 32px)", display: "grid", gap: 12 }}>
+            <h2 style={{ margin: 0, fontSize: "1.1rem" }}>{confirmShortcut.action === "APPROVED" ? "تأكيد الاعتماد" : "تأكيد الرفض"}</h2>
+            <p style={{ margin: 0 }}><strong data-testid="confirm-title">{confirmShortcut.item.title}</strong></p>
+            <p style={{ margin: 0 }} data-testid="confirm-amount">
+              {itemMoney({ id: confirmShortcut.item.id, title: confirmShortcut.item.title, amount: confirmShortcut.item.amount, metadata: confirmShortcut.item.metadata }) > 0
+                ? `المبلغ: ${currency.format(itemMoney({ id: confirmShortcut.item.id, title: confirmShortcut.item.title, amount: confirmShortcut.item.amount, metadata: confirmShortcut.item.metadata }))}`
+                : "بلا مبلغ"}
+            </p>
+            <div className="decide-actions">
+              <button
+                className={confirmShortcut.action === "APPROVED" ? "primary-btn" : "ghost-btn danger-text"}
+                disabled={busy === confirmShortcut.item.id}
+                onClick={() => {
+                  const { item, action } = confirmShortcut;
+                  setConfirmShortcut(null);
+                  void (action === "APPROVED" ? approve(item) : reject(item));
+                }}
+              >
+                {confirmShortcut.action === "APPROVED" ? "نعم، اعتمد" : "نعم، ارفض"}
+              </button>
+              <button className="ghost-btn" autoFocus onClick={() => setConfirmShortcut(null)}>إلغاء</button>
+            </div>
+          </div>
+        </div>
+      )}
       <header className="page-head">
         <div>
           <h1>كل قرار، في سياقه.</h1>
@@ -515,7 +554,7 @@ export default function InboxCenter() {
                 </div>
 
                 <p className="decide-keys">
-                  اختصارات: <kbd>A</kbd> اعتماد · <kbd>R</kbd> رفض
+                  اختصارات: <kbd>A</kbd> اعتماد (بلا مبلغ فقط، بعد تأكيد) · <kbd>R</kbd> رفض (بعد تأكيد)
                   {selected.actionsVia === "approvals" && <> · <kbd>D</kbd> تأجيل</>} · <kbd>↑</kbd><kbd>↓</kbd> تنقّل
                 </p>
 

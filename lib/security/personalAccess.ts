@@ -1,7 +1,8 @@
 export const OWNER_ACCESS_COOKIE = "orvanta_owner_access";
 export const OWNER_ACCESS_SUBJECT = "private-owner";
 export const OWNER_ACCESS_VERSION = 1;
-export const OWNER_ACCESS_MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
+// New sign-ins last 30 days. A cookie issued earlier keeps the expiry it was signed with (nobody is signed out).
+export const OWNER_ACCESS_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 
 export const OWNER_SECRET_MIN_LENGTH = 32;
 

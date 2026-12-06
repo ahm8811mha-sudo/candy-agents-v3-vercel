@@ -105,4 +105,12 @@ describe("personal owner access", () => {
     process.env.SUPABASE_SECRET_KEY = "database-service-key-that-is-long-enough-to-sign-with";
     await expect(issueOwnerAccessToken(Date.UTC(2026, 6, 13))).rejects.toThrow();
   });
+
+  it("a new owner cookie lasts 30 days", async () => {
+    process.env.ORVANTA_OWNER_COOKIE_SECRET = "test-owner-cookie-secret-with-at-least-32-characters";
+    const now = Date.UTC(2026, 6, 13);
+    const token = await issueOwnerAccessToken(now);
+    await expect(verifyOwnerAccessToken(token, now + 29 * 86_400_000)).resolves.toBe(true);
+    await expect(verifyOwnerAccessToken(token, now + 31 * 86_400_000)).resolves.toBe(false);
+  });
 });
