@@ -69,7 +69,7 @@ create table public.company_ideas (
   id text primary key, tenant_id text not null default 'golden-star', title text,
   status text not null default 'NEW', source text, budget_sar numeric default 0,
   recommendations jsonb default '[]'::jsonb, aggregate jsonb default '{}'::jsonb,
-  created_at timestamptz default now()
+  created_at timestamptz not null
 );
 
 -- Document tables as database/schema.sql and database/policies.sql leave

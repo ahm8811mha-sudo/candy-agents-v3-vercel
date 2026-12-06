@@ -87,13 +87,13 @@ do $$
 declare
   v_tenant text := 'orvanta-owner-gate-regression';
 begin
-  perform pg_temp.expect_error(format('insert into public.company_ideas (id, tenant_id, title, status, source, budget_sar) values (%L, %L, %L, %L, %L, 1200)', 'idea-t-budget', v_tenant, 't', 'UNDER_STUDY', 'TEAM'), 'TEAM_IDEA_BUDGET_ZERO');
-  perform pg_temp.expect_error(format('insert into public.company_ideas (id, tenant_id, title, status, source, budget_sar) values (%L, %L, %L, %L, %L, 0)', 'idea-t-status', v_tenant, 't', 'PENDING_APPROVAL', 'TEAM'), 'TEAM_IDEA_STARTS_AS_PROPOSAL');
-  perform pg_temp.expect_error(format('insert into public.company_ideas (id, tenant_id, title, status, source, budget_sar) values (%L, %L, %L, %L, %L, 0)', 'idea-t-approved', v_tenant, 't', 'APPROVED', 'TEAM'), 'TEAM_IDEA_STARTS_AS_PROPOSAL');
+  perform pg_temp.expect_error(format('insert into public.company_ideas (id, tenant_id, title, status, source, budget_sar, created_at) values (%L, %L, %L, %L, %L, 1200, now())', 'idea-t-budget', v_tenant, 't', 'UNDER_STUDY', 'TEAM'), 'TEAM_IDEA_BUDGET_ZERO');
+  perform pg_temp.expect_error(format('insert into public.company_ideas (id, tenant_id, title, status, source, budget_sar, created_at) values (%L, %L, %L, %L, %L, 0, now())', 'idea-t-status', v_tenant, 't', 'PENDING_APPROVAL', 'TEAM'), 'TEAM_IDEA_STARTS_AS_PROPOSAL');
+  perform pg_temp.expect_error(format('insert into public.company_ideas (id, tenant_id, title, status, source, budget_sar, created_at) values (%L, %L, %L, %L, %L, 0, now())', 'idea-t-approved', v_tenant, 't', 'APPROVED', 'TEAM'), 'TEAM_IDEA_STARTS_AS_PROPOSAL');
 
-  insert into public.company_ideas (id, tenant_id, title, status, source, budget_sar) values ('idea-t-ok', v_tenant, 't', 'UNDER_STUDY', 'TEAM', 0);
+  insert into public.company_ideas (id, tenant_id, title, status, source, budget_sar, created_at) values ('idea-t-ok', v_tenant, 't', 'UNDER_STUDY', 'TEAM', 0, now());
   -- Re-saving an existing idea (an insert that conflicts) is not blocked.
-  insert into public.company_ideas (id, tenant_id, title, status, source, budget_sar) values ('idea-t-ok', v_tenant, 't2', 'UNDER_STUDY', 'TEAM', 0)
+  insert into public.company_ideas (id, tenant_id, title, status, source, budget_sar, created_at) values ('idea-t-ok', v_tenant, 't2', 'UNDER_STUDY', 'TEAM', 0, now())
     on conflict (id) do update set title = excluded.title;
 
   -- Not before Majed's regulatory review is cleared.
@@ -115,7 +115,7 @@ begin
   update public.company_ideas set status = 'APPROVED' where id = 'idea-t-ok';
 
   -- Ideas the owner submits himself are not touched by the team-idea rule.
-  insert into public.company_ideas (id, tenant_id, title, status, source, budget_sar) values ('idea-o-ok', v_tenant, 'o', 'PENDING_APPROVAL', 'OWNER', 900);
+  insert into public.company_ideas (id, tenant_id, title, status, source, budget_sar, created_at) values ('idea-o-ok', v_tenant, 'o', 'PENDING_APPROVAL', 'OWNER', 900, now());
 end
 $$;
 
