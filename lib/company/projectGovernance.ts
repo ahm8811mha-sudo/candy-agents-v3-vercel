@@ -26,6 +26,23 @@ export const TRACE_TABLES = [
 /** Tables where a matched row would mean money moved or was committed. */
 export const SPEND_TABLES = new Set(["budget_commitments", "ledger_entries", "financial_transactions", "purchase_orders", "employee_purchase_orders", "employee_payables", "accounting_journal_entries"]);
 
+/**
+ * A financial_transactions row counts as approved money only with status APPROVED, an approver, an owner
+ * decision, and no duplicate marker. Anything else (PENDING, ANALYSIS_ONLY, or an old row with no approver) never counts.
+ */
+export function isApprovedFinancialRow(row: Record<string, unknown>): boolean {
+  const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+  return text(row.status).toUpperCase() === "APPROVED"
+    && text(row.approved_by) !== ""
+    && text(row.owner_decision_id) !== ""
+    && !text(row.duplicate_of);
+}
+
+/** The shape of a financial_transactions row (it alone carries these columns). */
+function isFinancialTransactionRow(row: Record<string, unknown>): boolean {
+  return "opportunity_id" in row && "type" in row && "status" in row;
+}
+
 function clip(value: unknown, max = 1500): unknown {
   if (value == null) return value;
   if (typeof value === "string") return value.length > max ? `${value.slice(0, max)}…` : value;
@@ -59,7 +76,11 @@ async function scanTable(table: string, needles: string[], tenantId: string): Pr
     if (error) { lastError = error.message; continue; }
     const rows = (data || []) as Array<Record<string, unknown>>;
     const matched = rows.filter((row) => rowMentions(row, needles))
-      .map((row) => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, clip(value)])));
+      .map((row) => ({
+        ...Object.fromEntries(Object.entries(row).map(([key, value]) => [key, clip(value)])),
+        // The trail shows every row, but only an approved, approver-backed one is money.
+        ...(table === "financial_transactions" ? { countsAsSpend: isApprovedFinancialRow(row) } : {}),
+      }));
     return { table, scanned: rows.length, matched };
   }
   return { table, scanned: 0, matched: [], error: lastError || "unreadable" };
@@ -89,6 +110,7 @@ export async function traceProject(projectId: string, tenantId = getTenantId()) 
 export function spendFromRows(rows: Array<Record<string, unknown>>): number {
   let total = 0;
   for (const row of rows) {
+    if (isFinancialTransactionRow(row) && !isApprovedFinancialRow(row)) continue;
     for (const key of ["amount", "amount_sar", "total", "total_sar", "debit", "credit", "committed_amount", "value"]) {
       const value = Number(row[key]);
       if (Number.isFinite(value) && value > 0) { total += value; break; }

@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
+import { analysisTransactionRow, capAnalysisBudget } from "@/lib/company/analysisFinance";
 
 const rid = (p: string) => `${p}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-const n = (v: unknown, fallback = 0) => Number.isFinite(Number(v)) ? Number(v) : fallback;
 
 function riskSettings(risk: string) {
   if (risk === "LOW") return { score: 3, factor: 1.35, text: "اختبار محدود ومخزون منخفض" };
@@ -17,7 +17,7 @@ function calcRoi(cost: number, revenue: number) {
 
 export async function POST(req: Request) {
   const body = await req.json();
-  const budget = Math.max(n(body.budget, 10000), 1000);
+  const budget = capAnalysisBudget(body.budget);
   const riskProfile = String(body.riskProfile || "MEDIUM").toUpperCase();
   const goals = String(body.goals || "اختبار فرصة تجارية");
   const market = String(body.market || "التجزئة والتجارة الإلكترونية");
@@ -47,7 +47,7 @@ export async function POST(req: Request) {
       await supabase.from("opportunities").insert({ id: oid, strategy_id: strategyId, market_report_id: reportId, title: item.title, description: item.category, category: item.category, estimated_cost: item.cost, expected_revenue: item.revenue, expected_roi: item.roi, risk_level: item.risk, status: item.title === top.title ? "RECOMMENDED" : "NEW" });
     }
     await supabase.from("decisions").insert({ id: rid("decision"), opportunity_id: topId, recommendation: decision, rationale: plan, decision_status: "PENDING" });
-    await supabase.from("financial_transactions").insert({ id: rid("fin"), opportunity_id: topId, type: "BUDGET", amount: budget, description: "ميزانية التحليل والاختبار", status: "APPROVED" });
+    await supabase.from("financial_transactions").insert(analysisTransactionRow({ id: rid("fin"), opportunityId: topId, budget }));
     await supabase.from("freelancer_assignments").insert({ id: rid("free"), opportunity_id: topId, role_needed: "مصمم ومسوق أداء", brief: `تنفيذ اختبار للسوق: ${top.title}`, budget: Math.round(top.cost * 0.25), status: "DRAFT" });
     await supabase.from("agent_runs").insert({ id: rid("run"), agent_name: "business-orchestrator", input: JSON.stringify({ budget, riskProfile, goals, market }), output: JSON.stringify({ marketSummary, decision, plan }), status: "COMPLETED" });
     await supabase.from("inbox_items").insert({ id: rid("inbox"), request_text: goals, result_title: "تقرير ذكاء تجاري جاهز", result_content: `# تقرير ذكاء تجاري\n\n${marketSummary}\n\n## الفرصة الأفضل\n${top.title}\n\n## القرار\n${decision}\n\n## خطة التنفيذ\n${plan}`, assigned_agent: "business-orchestrator", department_id: "exec", status: "DELIVERED" });

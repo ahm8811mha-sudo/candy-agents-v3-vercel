@@ -5,7 +5,8 @@ import { DEFAULT_TENANT_ID } from "./tenant";
 import {
   OWNER_ACCESS_COOKIE,
   isOwnerAccessConfigured,
-  verifyOwnerAccessToken,
+  ownerLoginName,
+  readOwnerAccessSession,
 } from "./security/personalAccess";
 
 export const ACCESS_COOKIE = "orvanta_access_token";
@@ -58,12 +59,17 @@ export function isPersonalOwnerMode(): boolean {
   return process.env.ORVANTA_PERSONAL_MODE !== "false";
 }
 
-export function personalOwnerUser(): AuthUser {
+/**
+ * The owner's device session. The name is the one the verified cookie carries
+ * (signed at login); a cookie issued before that claim existed falls back to the
+ * configured login name.
+ */
+export function personalOwnerUser(session?: { name?: string | null } | null): AuthUser {
   return {
     id: "private-owner",
     email: process.env.ORVANTA_OWNER_EMAIL?.trim() || "ahm8811mha@gmail.com",
     role: "OWNER",
-    name: process.env.ORVANTA_OWNER_NAME?.trim() || "أحمد ناصر الأحمد",
+    name: session?.name?.trim() || ownerLoginName(),
     tenantId: process.env.ORVANTA_TENANT_ID?.trim() || DEFAULT_TENANT_ID,
     authMethod: "OWNER_DEVICE",
   };
@@ -138,11 +144,9 @@ export async function authenticateRequest(req: NextRequest): Promise<AuthUser | 
     if (user) return user;
   }
 
-  if (
-    isPersonalOwnerMode() &&
-    (await verifyOwnerAccessToken(req.cookies.get(OWNER_ACCESS_COOKIE)?.value))
-  ) {
-    return personalOwnerUser();
+  if (isPersonalOwnerMode()) {
+    const session = await readOwnerAccessSession(req.cookies.get(OWNER_ACCESS_COOKIE)?.value);
+    if (session) return personalOwnerUser(session);
   }
 
   if (process.env.NODE_ENV !== "production" && process.env.ALLOW_BASIC_AUTH === "true") {

@@ -82,6 +82,18 @@ create table if not exists public.workflow_instances (
   created_at timestamptz default now()
 );
 
+-- financial_transactions as production has it: schema.sql plus the tenant column.
+create table if not exists public.financial_transactions (
+  id text primary key,
+  opportunity_id text,
+  type text not null,
+  amount numeric not null check (amount >= 0),
+  description text not null,
+  status text not null default 'PENDING',
+  created_at timestamptz not null default now(),
+  tenant_id text not null default 'golden-star'
+);
+
 create table if not exists public.ceo_office_items (
   id text primary key,
   item_type text not null,

@@ -10,6 +10,7 @@ import { getSupabaseAdmin } from "../supabase";
 import { getTenantId } from "../tenant";
 import {
   attestOwnerDecision,
+  ownerDecisionAmountText,
   ownerDecisionPayload,
   type OwnerDecisionAuth,
 } from "./ownerDecisionAuth";
@@ -98,6 +99,8 @@ export async function recordOwnerDecision(input: {
     userAgent: input.auth.userAgent,
     ipAddress: input.auth.ipAddress,
     authenticatedAt: input.auth.authenticatedAt,
+    decisionText: input.text,
+    amount: ownerDecisionAmountText(input.effects),
   });
   const attestation = attestOwnerDecision(payload);
   const { data, error } = await client.rpc("orvanta_record_owner_decision", {

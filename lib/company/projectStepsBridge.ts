@@ -96,8 +96,11 @@ export async function recordRelayedOwnerRejection(input: { approvalId: string; o
   if (item.metadata?.source !== "project-spend-step" && !isMonetarySpend(item.amount)) throw new Error("هذا المسار لطلبات الصرف فقط.");
   if (item.status === "REJECTED") return { approvalId: item.id, status: item.status, idempotent: true };
   if (item.status !== "PENDING" && item.status !== "DEFERRED") throw new Error(`صدر قرار مختلف بالفعل (${item.status}).`);
-  const note = `قرار رئيس مجلس الإدارة: الرفض. نصّه: «${input.ownerWords.slice(0, 600)}»${input.note ? ` — ${input.note.slice(0, 600)}` : ""} (نقله ${input.relayedBy} من محادثة الرئيس)`;
-  const decided = await decideApprovalCritical(item.id, "REJECTED", "رئيس مجلس الإدارة", note);
+  // Recorded as what it is: an agent action holding the bridge key, relaying words it says the
+  // Chairman wrote in chat. It is not a signed-in owner session and is never stamped as the Chairman.
+  const actor = `${input.relayedBy.slice(0, 80)} (وكيل — رفض منقول، غير موثّق بجلسة المالك)`;
+  const note = `رفض منقول بواسطة ${input.relayedBy.slice(0, 80)} عن رئيس مجلس الإدارة من محادثة، غير موثّق بجلسة المالك. نصّه: «${input.ownerWords.slice(0, 600)}»${input.note ? ` — ${input.note.slice(0, 600)}` : ""}`;
+  const decided = await decideApprovalCritical(item.id, "REJECTED", actor, note);
   if (!decided) throw new Error("تعذر تسجيل القرار.");
   const chain = readSpendChain(decided);
   const saved = await writeApprovalCritical({
@@ -105,18 +108,18 @@ export async function recordRelayedOwnerRejection(input: { approvalId: string; o
     metadata: {
       ...decided.metadata,
       ...(chain ? { spendChain: { ...chain, stage: "decided", decision: "REJECTED", decidedAt: new Date().toISOString(), note } } : {}),
-      ownerDecision: { decision: "REJECTED", words: input.ownerWords.slice(0, 600), relayedBy: input.relayedBy, at: new Date().toISOString(), channel: "chat-relay" },
+      ownerDecision: { decision: "REJECTED", words: input.ownerWords.slice(0, 600), relayedBy: input.relayedBy, at: new Date().toISOString(), channel: "chat-relay", verified: false, actorKind: "AGENT_RELAY" },
     },
   });
   let execution: unknown = null;
   if (saved.metadata?.source === "governanceOS") {
     // The governed entity (e.g. an opportunity-radar run and its campaign) follows the decision.
     const { executeGovernedApprovalDecision } = await import("./governedApprovalExecution");
-    execution = await executeGovernedApprovalDecision(saved.metadata || {}, "REJECTED", "رئيس مجلس الإدارة").catch((error: unknown) => ({ ok: false, error: error instanceof Error ? error.message : "transition failed" }));
+    execution = await executeGovernedApprovalDecision(saved.metadata || {}, "REJECTED", actor).catch((error: unknown) => ({ ok: false, error: error instanceof Error ? error.message : "transition failed" }));
   } else {
     execution = await applyTaskFundingDecision(saved.metadata || {}, "REJECTED");
   }
   await settleChairmanCommandForSpend(saved.id, "REJECTED").catch(() => undefined);
-  await appendWorkEvent({ entityType: "spend", entityId: saved.id, actor: "owner", action: "owner_decision", fromState: "owner", toState: "decided", note, evidence: null }).catch(() => undefined);
+  await appendWorkEvent({ entityType: "spend", entityId: saved.id, actor: `agent-relay:${input.relayedBy.slice(0, 40)}`, action: "relayed_rejection", fromState: "owner", toState: "decided", note, evidence: null }).catch(() => undefined);
   return { approvalId: saved.id, status: saved.status, decidedBy: saved.decidedBy, task: execution };
 }

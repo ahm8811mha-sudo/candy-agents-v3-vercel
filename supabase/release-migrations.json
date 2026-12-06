@@ -22,7 +22,8 @@
     "20261206000300_owner_decision_budget_gate.sql",
     "20261206000400_execution_bundle_default_pending.sql",
     "20261206000500_cancel_ceo_office_followups.sql",
-    "20261206000600_owner_decision_auth_attestation.sql"
+    "20261206000600_owner_decision_auth_attestation.sql",
+    "20261206000700_owner_decision_hardening_financial_gate.sql"
   ],
   "suites": [
     "supabase/tests/document_access_regression.sql",
@@ -31,6 +32,7 @@
     "supabase/tests/owner_execution_policy_regression.sql",
     "supabase/tests/owner_cancel_fresh_start_regression.sql",
     "supabase/tests/owner_decision_budget_gate_regression.sql",
-    "supabase/tests/c038_m7_m11_regression.sql"
+    "supabase/tests/c038_m7_m11_regression.sql",
+    "supabase/tests/c043_financial_gate_regression.sql"
   ]
 }

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error -- plain ESM build script without type declarations
-import { RELEASE_VERIFICATION, assertRollbackOnly, connectionConfig, databaseUrl, databaseUrls, loadChain, loadManifest, releaseGate, stripPsqlMeta, verifyReleaseGates } from "../scripts/release-migrations.mjs";
+import { RELEASE_VERIFICATION, assertOwnerSecrets, applyMigrations, assertRollbackOnly, connectionConfig, databaseUrl, databaseUrls, loadChain, loadManifest, releaseGate, stripPsqlMeta, verifyReleaseGates } from "../scripts/release-migrations.mjs";
 // @ts-expect-error -- plain ESM module without type declarations
 import { ReplayLeftChanges } from "../lib/release/migrationReplay.mjs";
 
@@ -172,5 +172,47 @@ describe("release verification", () => {
       { key: "accounting-controls-smoke", suite: "supabase/tests/accounting_controls_regression.sql" },
     ]);
     for (const { suite } of RELEASE_VERIFICATION) expect(() => assertRollbackOnly(suite, readFileSync(suite, "utf8"))).not.toThrow();
+  });
+});
+
+describe("owner secrets are checked on their raw values before any database change", () => {
+  const long = "d".repeat(64);
+  const other = "c".repeat(64);
+  it("refuses a missing, short, or shared secret and accepts two distinct 32+ ones", () => {
+    expect(() => assertOwnerSecrets({ ORVANTA_OWNER_COOKIE_SECRET: other })).toThrow(/ORVANTA_OWNER_DECISION_SECRET/);
+    expect(() => assertOwnerSecrets({ ORVANTA_OWNER_DECISION_SECRET: long })).toThrow(/ORVANTA_OWNER_COOKIE_SECRET/);
+    expect(() => assertOwnerSecrets({ ORVANTA_OWNER_DECISION_SECRET: "x".repeat(31), ORVANTA_OWNER_COOKIE_SECRET: other })).toThrow(/shorter than 32/);
+    expect(() => assertOwnerSecrets({ ORVANTA_OWNER_DECISION_SECRET: long, ORVANTA_OWNER_COOKIE_SECRET: "y".repeat(31) })).toThrow(/ORVANTA_OWNER_COOKIE_SECRET is shorter/);
+    expect(() => assertOwnerSecrets({ ORVANTA_OWNER_DECISION_SECRET: long, ORVANTA_OWNER_COOKIE_SECRET: long })).toThrow(/differ/);
+    // No fallback: the cookie secret alone never satisfies the decision secret.
+    expect(() => assertOwnerSecrets({ ORVANTA_OWNER_COOKIE_SECRET: long })).toThrow();
+    expect(assertOwnerSecrets({ ORVANTA_OWNER_DECISION_SECRET: long, ORVANTA_OWNER_COOKIE_SECRET: other })).toBe(true);
+    expect(assertOwnerSecrets({}, { local: true })).toBe(false);
+  });
+
+  it("never echoes a secret value in the error", () => {
+    try { assertOwnerSecrets({ ORVANTA_OWNER_DECISION_SECRET: "tiny-secret-value", ORVANTA_OWNER_COOKIE_SECRET: other }); } catch (error) {
+      expect(String((error as Error).message)).not.toContain("tiny-secret-value");
+    }
+  });
+
+  it("the secret install runs inside the migration transaction, and a failure rolls everything back", async () => {
+    const calls: string[] = [];
+    const client = { query: async (sql: string) => { calls.push(sql.trim().split(/\s+/).slice(0, 2).join(" ")); return { rows: [] }; } };
+    await applyMigrations(client, [], () => undefined, { beforeCommit: async () => { calls.push("install"); } });
+    expect(calls.indexOf("install")).toBeGreaterThan(calls.indexOf("begin"));
+    expect(calls.indexOf("install")).toBeLessThan(calls.indexOf("commit"));
+    const failing: string[] = [];
+    const failClient = { query: async (sql: string) => { failing.push(sql.trim().split(/\s+/)[0]); return { rows: [] }; } };
+    await expect(applyMigrations(failClient, [], () => undefined, { beforeCommit: async () => { throw new Error("secret rejected"); } })).rejects.toThrow("secret rejected");
+    expect(failing).toContain("rollback");
+    expect(failing).not.toContain("commit");
+  });
+
+  it("the Vercel build checks the secrets before it builds, and the release step is last", () => {
+    const { buildCommand } = JSON.parse(readFileSync("vercel.json", "utf8"));
+    expect(buildCommand.indexOf("--preflight")).toBeGreaterThanOrEqual(0);
+    expect(buildCommand.indexOf("--preflight")).toBeLessThan(buildCommand.indexOf("npm run build"));
+    expect(buildCommand.indexOf("npm run build")).toBeLessThan(buildCommand.indexOf("--release"));
   });
 });

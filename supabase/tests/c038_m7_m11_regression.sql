@@ -85,7 +85,8 @@ begin
   select sec.secret into v_secret from orvanta_private.owner_decision_secret sec where sec.k = 'hmac';
   v_payload := public.orvanta_owner_decision_payload(
     'od-t12', v_tenant, 'أحمد ناصر الأحمد', date '2026-12-06',
-    'OWNER_DEVICE', v_hash, 'Mozilla/5.0 Chairman-Test', '203.0.113.25', v_at);
+    'OWNER_DEVICE', v_hash, 'Mozilla/5.0 Chairman-Test', '203.0.113.25', v_at,
+    'أعتمد', public.orvanta_owner_decision_amount(jsonb_build_object('amountSAR', 100)));
   v_att := encode(hmac(v_payload::bytea, v_secret::bytea, 'sha256'), 'hex');
   perform public.orvanta_record_owner_decision(
     'od-t12', v_tenant, 'أحمد ناصر الأحمد', 'أعتمد', date '2026-12-06', 'site', null,
@@ -120,7 +121,21 @@ begin
     $q$insert into public.company_owner_decisions (id, tenant_id, decided_by, decision_text, decided_on, source, auth_method)
        values ('od-t13b', 'orvanta-m11-regression', 'session', 'x', date '2026-12-06', 't', 'OWNER_DEVICE')$q$,
     'OWNER_DECISION_AUTH_REQUIRED');
+  -- Every field present and the RPC flag set: only the method (and name) can refuse it. A bridge or
+  -- system key is not an owner session, and a name outside the allow-list is not an owner.
+  perform pg_temp.expect_error(
+    $q$insert into public.company_owner_decisions (id, tenant_id, decided_by, decision_text, decided_on, source, auth_method, session_id_hash, user_agent, ip_address, authenticated_at)
+       values ('od-t13c', 'orvanta-m11-regression', 'أحمد ناصر الأحمد', 'x', date '2026-12-06', 't', 'SYSTEM_KEY', repeat('33', 32), 'ua', '203.0.113.1', now())$q$,
+    'OWNER_DECISION_AUTH_METHOD_INVALID');
+  perform pg_temp.expect_error(
+    $q$insert into public.company_owner_decisions (id, tenant_id, decided_by, decision_text, decided_on, source, auth_method, session_id_hash, user_agent, ip_address, authenticated_at)
+       values ('od-t13d', 'orvanta-m11-regression', 'session', 'x', date '2026-12-06', 't', 'OWNER_DEVICE', repeat('33', 32), 'ua', '203.0.113.1', now())$q$,
+    'OWNER_DECISION_NOT_ALLOWED');
   perform set_config('orvanta.owner_attestation_ok', '', true);
+  perform pg_temp.expect_error(
+    $q$select public.orvanta_record_owner_decision('od-t13e', 'orvanta-m11-regression', 'أحمد ناصر الأحمد', 'x', date '2026-12-06', 't', null, '{}'::jsonb,
+         'BRIDGE_KEY', repeat('33', 32), 'ua', '203.0.113.1', '2026-12-06T07:00:00.000Z', repeat('0', 64))$q$,
+    'OWNER_DECISION_AUTH_METHOD_INVALID');
 end
 $$;
 
@@ -134,7 +149,7 @@ begin
     'permission denied');
   perform pg_temp.expect_error(
     $q$select public.orvanta_record_owner_decision(
-      'od-t14', 'orvanta-m11-regression', 'session', 'x', date '2026-12-06', 't', null, '{}'::jsonb,
+      'od-t14', 'orvanta-m11-regression', 'أحمد ناصر الأحمد', 'x', date '2026-12-06', 't', null, '{}'::jsonb,
       'OWNER_DEVICE', repeat('22', 32), 'ua', '203.0.113.1', '2026-12-06T07:00:00.000Z', '00')$q$,
     'OWNER_DECISION_ATTESTATION_INVALID');
   perform pg_temp.expect_error(

@@ -7,6 +7,7 @@ Configure these server-side values in the hosting environment:
 - `ORVANTA_PERSONAL_MODE=true`
 - `ORVANTA_OWNER_ACCESS_KEY`: a long private code used only when pairing a device.
 - `ORVANTA_OWNER_COOKIE_SECRET`: a separate long random value used to sign the HttpOnly device cookie.
+- `ORVANTA_OWNER_DECISION_SECRET`: a second, different random value (at least 32 characters) that signs owner decisions. It is never derived from the cookie secret; the release stops, and decisions are refused, without it. Set it in Production and Preview before merging a release that uses it.
 - `API_SECRET_KEY`: trusted internal service calls.
 - `CRON_SECRET`: scheduler calls.
 

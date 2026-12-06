@@ -14,7 +14,12 @@ describe("the Chairman's relayed rejection", () => {
     const saved = listApprovals().find((a) => a.id === "apr-radar")!;
     expect(saved.status).toBe("REJECTED");
     expect(readSpendChain(saved)).toMatchObject({ stage: "decided", decision: "REJECTED" });
-    expect(saved.metadata?.ownerDecision).toMatchObject({ decision: "REJECTED", words: "ارفض الطلب" });
+    expect(saved.metadata?.ownerDecision).toMatchObject({ decision: "REJECTED", words: "ارفض الطلب", verified: false, actorKind: "AGENT_RELAY" });
+    // Labelled as an agent action, never stamped as the Chairman's own decision.
+    expect(saved.decidedBy).toContain("It");
+    expect(saved.decidedBy).toContain("وكيل");
+    expect(saved.decidedBy).not.toBe("رئيس مجلس الإدارة");
+    expect(saved.note).toContain("غير موثّق بجلسة المالك");
     expect((await recordRelayedOwnerRejection({ approvalId: "apr-radar", ownerWords: "ارفض الطلب", relayedBy: "It" })).idempotent).toBe(true);
   });
 
