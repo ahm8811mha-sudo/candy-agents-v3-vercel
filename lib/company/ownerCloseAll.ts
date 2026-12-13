@@ -357,11 +357,25 @@ export async function ownerCloseAll(options: { apply?: boolean; relayedBy?: stri
 }
 
 
+/** What an open row is, without its payload: ids, times, and for dead letters the source and a trimmed error. Never secrets or payload values. */
+export function openDetail(table: string, row: Row): Row {
+  const base: Row = { id: row.id, status: row.status ?? row.decision_status ?? null, createdAt: row.created_at ?? null, updatedAt: row.updated_at ?? null };
+  if (table !== "dead_letter_jobs") return base;
+  const payload = asMeta(row.payload);
+  const amountKeys = Object.keys(payload).filter((k) => /amount|sar|budget|price|total/i.test(k));
+  return {
+    ...base, sourceType: row.source_type, sourceId: String(row.source_id ?? "").slice(0, 80), operation: row.operation, attempts: row.attempts,
+    lastAttemptAt: row.last_attempt_at ?? null, nextRetryAt: row.next_retry_at ?? null,
+    error: String(row.error_message ?? "").replace(/(eyJ[\w-]+\.[\w-]+\.[\w-]+|[A-Za-z0-9_-]{32,})/g, "[redacted]").slice(0, 240),
+    payloadTable: payload.table_name ?? payload.table ?? null, payloadKeys: Object.keys(payload).slice(0, 15), moneyFields: amountKeys.length ? Object.fromEntries(amountKeys.map((k) => [k, typeof payload[k] === "number" ? payload[k] : "(non-numeric)"])) : null,
+  };
+}
+
 /** Read-only proof for the bridge (?view=closure). Never writes. */
 export async function closureReport(tenantId = getTenantId()) {
   const client = getSupabaseAdmin();
   if (!client) throw new Error("يتطلب قاعدة البيانات.");
-  const tables: Array<{ table: string; category: Category; absent: boolean; total: number; open: number; openByStatus: Record<string, number>; closedByOrder: number; error?: string }> = [];
+  const tables: Array<{ table: string; category: Category; absent: boolean; total: number; open: number; openByStatus: Record<string, number>; closedByOrder: number; openDetail?: Row[]; error?: string }> = [];
   let approvedFinancialSAR = 0;
   let approvedFinancialRows = 0;
   let projectsApprovedBudgetSAR = 0;
@@ -373,7 +387,7 @@ export async function closureReport(tenantId = getTenantId()) {
       for (const row of read.rows) if (upper(row.status) === "APPROVED") { approvedFinancialRows += 1; approvedFinancialSAR += Number(row.amount || 0); }
     }
     if (spec.table === "projects") for (const row of read.rows) projectsApprovedBudgetSAR += Number(row.approved_budget || 0);
-    tables.push({ table: spec.table, category: spec.category, absent: read.absent, total: read.rows.length, open: open.length, openByStatus: histogram(open, spec), closedByOrder, ...(read.error ? { error: read.error } : {}) });
+    tables.push({ table: spec.table, category: spec.category, absent: read.absent, total: read.rows.length, open: open.length, openByStatus: histogram(open, spec), closedByOrder, ...(open.length ? { openDetail: open.slice(0, 50).map((row) => openDetail(spec.table, row)) } : {}), ...(read.error ? { error: read.error } : {}) });
   }
 
   await hydrateApprovals(tenantId);
