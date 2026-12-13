@@ -191,10 +191,17 @@ export async function executeIntegrationOnce<T>(input: ExecuteIntegrationInput<T
     }
 
     if (terminal) {
+      // One dead letter per idempotency key, not one per call: a key that keeps failing (a revoked
+      // Google grant retried daily made 13 OPEN rows in 6 days) updates its row instead of adding one.
+      // A row an owner order closed stays closed while the error is the same.
+      const deadLetterSourceId = `idem:${input.integration}:${input.operation}:${input.idempotencyKey}`.slice(0, 200);
+      const existingLetter = await supabase.from("dead_letter_jobs").select("id,status,error_message").eq("tenant_id", input.tenantId)
+        .eq("source_type", "integration_attempt").eq("source_id", deadLetterSourceId).maybeSingle();
+      const sameClosedError = existingLetter.data && ["IGNORED", "RESOLVED"].includes(String(existingLetter.data.status)) && existingLetter.data.error_message === ambiguousMessage;
       const deadLetter = await supabase.from("dead_letter_jobs").upsert({
         tenant_id: input.tenantId,
         source_type: "integration_attempt",
-        source_id: attemptId,
+        source_id: deadLetterSourceId,
         operation: `${input.integration}:${input.operation}`,
         payload: {
           request: input.request || {},
@@ -203,7 +210,7 @@ export async function executeIntegrationOnce<T>(input: ExecuteIntegrationInput<T
         },
         error_message: ambiguousMessage,
         attempts: attemptNumber,
-        status: "OPEN",
+        status: sameClosedError ? String(existingLetter.data!.status) : "OPEN",
         last_attempt_at: completedAt,
         updated_at: completedAt,
       }, { onConflict: "tenant_id,source_type,source_id" });
