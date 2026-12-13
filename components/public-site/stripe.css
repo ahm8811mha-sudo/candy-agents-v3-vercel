@@ -1,0 +1,85 @@
+/* Public site, Stripe-style pass (redesign 13/12/2026). Presentation only:
+ * no copy, route or handler changes. Every color comes from orvanta-tokens.css. */
+.osite{
+  --stone-50:var(--ov-surface);--stone-100:var(--ov-canvas);--stone-200:var(--ov-surface-2);--stone-300:var(--ov-line-strong);
+  --ink-900:var(--ov-text);--ink-600:var(--ov-text-2);--lagoon-100:var(--ov-primary-soft);--lagoon-600:var(--ov-primary);--lagoon-900:var(--ov-night);
+  --saffron:var(--ov-accent);--mist:var(--ov-on-night);--mist-400:var(--ov-on-night-2);
+  --ar:var(--ov-font);--en:var(--ov-font-latin);
+}
+/* Content is visible by default: no reveal gate, no loader curtain. */
+.osite .os-root .os-reveal{opacity:1!important;transform:none!important}
+.osite .os-root .os-mask-line>span{transform:none!important}
+.osite .os-underline-draw::after{transform:scaleX(1)}
+.osite .os-loader{display:none!important}
+.osite .os-gridbg,.osite .os-hero .os-art .os-orbit,.osite .os-hero .os-art .os-cut{display:none}
+
+/* Header: quiet bar, active link by weight and color. */
+.osite header.os-site{background:color-mix(in srgb,var(--ov-surface) 90%,transparent)}
+.osite header.os-site.os-scrolled{border-color:var(--ov-line)}
+.osite nav.os-main a{font-weight:500;color:var(--ov-text-2);transition:color var(--ov-fast) var(--ov-ease)}
+.osite nav.os-main a:hover{color:var(--ov-text)}
+.osite nav.os-main a.os-active{color:var(--ov-text);font-weight:600}
+.osite nav.os-main a::after{display:none}
+.osite .os-btn{font-weight:600;padding:12px 22px;font-size:15px}
+
+/* Hero: the signature diagonal ribbon in brand hues, dark side under the copy. */
+.osite main>.os-page[data-page="home"]{isolation:isolate}
+.osite .os-hero{isolation:isolate}
+.osite .os-hero::before{
+  content:"";position:absolute;z-index:-1;top:0;bottom:0;left:50%;width:100vw;transform:translateX(-50%);
+  background:linear-gradient(to left,var(--ov-grad-1) 0%,var(--ov-grad-2) 34%,var(--ov-grad-3) 58%,var(--ov-grad-4) 82%,var(--ov-grad-5) 100%);
+  background-size:150% 100%;background-position:100% 0;
+  clip-path:polygon(0 0,100% 0,100% calc(100% - 8vw),0 100%);
+}
+.osite[dir=ltr] .os-hero::before{background-image:linear-gradient(to right,var(--ov-grad-1) 0%,var(--ov-grad-2) 34%,var(--ov-grad-3) 58%,var(--ov-grad-4) 82%,var(--ov-grad-5) 100%);background-position:0 0}
+@media (prefers-reduced-motion:no-preference){
+  .osite .os-hero::before{animation:ov-ribbon 22s var(--ov-ease) infinite alternate}
+  .osite .os-hero .os-copy>*{animation:ov-rise var(--ov-slow) var(--ov-ease-enter) both}
+  .osite .os-hero .os-copy>:nth-child(2){animation-delay:60ms}
+  .osite .os-hero .os-copy>:nth-child(3){animation-delay:120ms}
+  .osite .os-hero .os-copy>:nth-child(4){animation-delay:180ms}
+}
+@keyframes ov-ribbon{to{background-position:0 0}}
+@keyframes ov-rise{from{opacity:.001;transform:translateY(10px)}to{opacity:1;transform:none}}
+.osite .os-hero{min-height:max(620px,calc(100svh - 76px));padding-block:56px calc(56px + 8vw);color:var(--ov-on-night)}
+.osite .os-hero .os-copy{gap:24px;max-width:46rem}
+.osite .os-hero .os-overline{color:var(--ov-accent)}
+.osite .os-hero .os-display-xl{color:var(--ov-on-night);font-size:clamp(44px,6.4vw,92px)}
+.osite .os-hero .os-lead{color:var(--ov-on-night-2);color:color-mix(in srgb,var(--ov-on-night) 88%,transparent)}
+.osite .os-hero .os-btn-primary{background:var(--ov-surface);color:var(--ov-night)}
+.osite .os-hero .os-btn-primary::before{background:var(--ov-on-night)}
+.osite .os-hero .os-btn-secondary{border-color:color-mix(in srgb,var(--ov-on-night) 55%,transparent);color:var(--ov-on-night)}
+.osite .os-hero .os-btn-secondary::before{background:var(--ov-on-night)}
+.osite .os-hero .os-btn-secondary:hover{color:var(--ov-night)}
+.osite .os-hero .os-art{max-width:440px}
+.osite .os-hero .os-art .os-half-a{fill:var(--ov-surface)}
+.osite .os-hero .os-art .os-half-b{fill:var(--ov-night)}
+
+/* Sections: alternating calm surfaces, crisp cards, color hover only. */
+.osite .os-sec{padding-block:clamp(64px,8vw,120px)}
+.osite .os-shead{margin-bottom:clamp(28px,4vw,48px)}
+.osite .os-display-l{font-size:clamp(30px,3.4vw,46px)}
+.osite .os-card,.osite .os-value,.osite .os-product,.osite .os-info .os-box{background:var(--ov-surface);border:1px solid var(--ov-line);border-radius:var(--ov-r-lg);box-shadow:none;transition:border-color var(--ov-base) var(--ov-ease),background-color var(--ov-base) var(--ov-ease)}
+.osite .os-card{transform:none!important}
+.osite .os-card:hover,.osite .os-product:hover{border-color:var(--ov-primary)}
+.osite .os-card.os-dark,.osite .os-surface .os-card.os-dark{background:var(--ov-night);border-color:var(--ov-night);color:var(--ov-on-night)}
+.osite .os-card.os-dark p{color:var(--ov-on-night-2)}
+.osite .os-card p,.osite .os-value p{color:var(--ov-text-2)}
+.osite .os-surface{background:var(--ov-surface)}
+.osite .os-surface .os-card:not(.os-dark),.osite .os-surface .os-value{background:var(--ov-canvas)}
+.osite .os-tint{background:var(--ov-primary-soft)}
+.osite .os-night{background:var(--ov-night)}
+.osite .os-store-note{background:var(--ov-primary-soft);color:var(--ov-primary-hover)}
+.osite .os-field input,.osite .os-field textarea,.osite .os-field select{border-radius:var(--ov-r-md)}
+.osite .os-field input:focus,.osite .os-field textarea:focus,.osite .os-field select:focus{box-shadow:0 0 0 3px var(--ov-primary-soft)}
+.osite footer.os-site{background:var(--ov-night)}
+.osite footer .os-legal{border-top-color:var(--ov-frame-line)}
+
+@media (max-width:760px){
+  .osite .os-hero::before{clip-path:polygon(0 0,100% 0,100% calc(100% - 40px),0 100%)}
+  .osite .os-hero{min-height:auto;padding-block:28px 88px}
+  .osite .os-hero .os-art{max-width:200px}
+}
+@media (prefers-reduced-motion:reduce){
+  .osite .os-hero::before{animation:none}
+}
