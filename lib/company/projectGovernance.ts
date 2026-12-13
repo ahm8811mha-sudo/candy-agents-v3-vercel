@@ -190,6 +190,22 @@ export async function recordBudgetOwnerDecision(input: {
   }, tenantId);
 }
 
+/**
+ * The owner's decision to approve a project that asks for no money (C-044). Every APPROVED write names its
+ * approver, and the approver is read from a verified owner decision made for that approval, so a no-spend
+ * approval by the owner is recorded the same way (amount 0). Idempotent by approval id.
+ */
+export async function recordExecutionApprovalOwnerDecision(input: { approvalId: string; projectId: string; title: string; note?: string; sessionName: string; auth: OwnerDecisionAuth }, tenantId = getTenantId()) {
+  return recordOwnerDecision({
+    id: `od-exec-${input.approvalId}`.slice(0, 160),
+    text: `اعتمد رئيس مجلس الإدارة مشروعاً بلا صرف: ${input.title.slice(0, 200)}${input.note ? ` — ${input.note.slice(0, 300)}` : ""}`,
+    decidedOn: riyadhDay(),
+    source: `مركز القرار في الموقع، جلسة المالك (${input.sessionName.slice(0, 60)})، طلب ${input.approvalId}`,
+    effects: { kind: "PROJECT_APPROVAL", approvalId: input.approvalId, projectId: input.projectId || null, amountSAR: 0 },
+    auth: input.auth,
+  }, tenantId);
+}
+
 /** The owner's decision to approve an idea (team ideas cannot be approved without it). */
 export async function recordIdeaOwnerDecision(input: { approvalId: string; ideaId: string; title: string; amountSAR: number; sessionName: string; auth: OwnerDecisionAuth }, tenantId = getTenantId()) {
   return recordOwnerDecision({

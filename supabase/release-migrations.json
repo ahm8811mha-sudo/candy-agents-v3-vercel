@@ -26,7 +26,10 @@
     "20261206000700_owner_decision_hardening_financial_gate.sql",
     "20261206000800_owner_session_audit_and_revocation.sql",
     "20261206000900_approved_requires_recorded_approver.sql",
-    "20261206001000_owner_session_tables_append_only.sql"
+    "20261206001000_owner_session_tables_append_only.sql",
+    "20261206001100_owner_sessions_hashes_only.sql",
+    "20261206001200_approver_rule_fires_first_and_strict.sql",
+    "20261206001300_decide_execution_bundle_records_approver.sql"
   ],
   "suites": [
     "supabase/tests/document_access_regression.sql",

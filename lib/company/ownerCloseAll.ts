@@ -25,7 +25,7 @@
 import { getSupabaseAdmin } from "../supabase";
 import { getTenantId } from "../tenant";
 import { archiveApprovalCritical, hydrateApprovals, listApprovals, type ApprovalItem } from "../approvals";
-import { isArchived, isMonetarySpend } from "./spendChain";
+import { archivedMark, isArchived, isMonetarySpend } from "./spendChain";
 import { setSetting } from "./ownerDecisions";
 import { appendWorkEvent } from "./workEvents";
 import { OWNER_CLOSE_NOTE, readIntakeFreeze, setIntakeFreeze } from "./intakeFreeze";
@@ -100,7 +100,7 @@ export const AUDIT_HISTORY_TABLE = /(^|_)(audit|history)(_|$)|_events$|^(activit
 const NEVER_TOUCH = new Set(["company_policies", "company_policy_versions", "company_owner_decisions"]);
 const hasApprover = (row: Row) => APPROVER_COLS.some((a) => String(row[a] ?? "").trim() !== "");
 
-type Coverage = { table_name: string; status_columns: string[]; approver_columns: string[]; rule_installed: boolean };
+type Coverage = { table_name: string; status_columns: string[]; approver_columns: string[]; rule_installed: boolean; rule_first?: boolean };
 
 /**
  * C-044: a legacy row still reading APPROVED with no recorded approver is closed under the same
@@ -394,6 +394,14 @@ export async function closureReport(tenantId = getTenantId()) {
   const allApprovals = listApprovals();
   const openApprovals = allApprovals.filter(isClosableApproval);
   const approvedApprovalsSAR = allApprovals.filter((a) => a.status === "APPROVED" && !isArchived(a) && isMonetarySpend(a.amount)).reduce((s, a) => s + Number(a.amount || 0), 0);
+  // Money requests that are APPROVED but carry an archive mark are left out of the total above (archived is
+  // not cancelled). They are listed here, each with who archived it and why, so nothing is exempt unseen.
+  const approvedArchivedSpend = allApprovals
+    .filter((a) => a.status === "APPROVED" && isArchived(a) && isMonetarySpend(a.amount))
+    .map((a) => {
+      const mark = archivedMark(a);
+      return { id: a.id, type: a.type, title: String(a.title || "").slice(0, 80), amountSAR: Number(a.amount), decidedBy: a.decidedBy ?? null, decidedAt: a.decidedAt ?? null, archived: mark ? { reason: mark.reason, at: mark.at, by: mark.by, note: mark.note ?? null } : null };
+    });
   const commands = await readCommands(client, tenantId);
   const openCommands = commands.rows.filter((r) => upper(r.status) !== "CLOSED");
 
@@ -443,7 +451,7 @@ export async function closureReport(tenantId = getTenantId()) {
     noOpenInboxItems: openInbox === 0,
     noOpenIdeasProjectsJobs: openWork === 0,
     policiesThirteen: !("error" in policies) && policies.count === 13,
-    approverRuleOnEveryStatusTable: !coverageError && coverageRows.length > 0 && coverageRows.every((c) => c.rule_installed),
+    approverRuleOnEveryStatusTable: !coverageError && coverageRows.length > 0 && coverageRows.every((c) => c.rule_installed && c.rule_first !== false),
     noApprovedRowWithoutApprover: approvedWithoutApprover.length === 0,
     intakeFrozen: freeze.frozen === true,
   };
@@ -456,9 +464,10 @@ export async function closureReport(tenantId = getTenantId()) {
       openIdeas: pick("company_ideas"), openProjects: pick("projects"), openSteps: pick("tasks"), openActions: pick("business_actions"),
       openChairmanCommands: openCommands.length,
     },
+    approvedArchivedSpend,
     openApprovals: openApprovals.map((a) => ({ id: a.id, type: a.type, status: a.status, amountSAR: a.amount ?? null })),
     tables, policies, intakeFreeze: freeze,
-    approverRule: coverageError ? { error: coverageError.message } : { tables: coverageRows.length, installedOn: coverageRows.filter((c) => c.rule_installed).length, missing: coverageRows.filter((c) => !c.rule_installed).map((c) => c.table_name) },
+    approverRule: coverageError ? { error: coverageError.message } : { tables: coverageRows.length, installedOn: coverageRows.filter((c) => c.rule_installed).length, firstOn: coverageRows.filter((c) => c.rule_first !== false).length, missing: coverageRows.filter((c) => !c.rule_installed || c.rule_first === false).map((c) => c.table_name) },
     approvedWithoutApprover, legacyApprovedExempt,
     applied: resultRow ? { at: resultRow.updated_at, ...(resultRow.value as Row) } : null,
     untouched: UNTOUCHED_TABLES,

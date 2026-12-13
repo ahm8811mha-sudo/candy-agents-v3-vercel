@@ -30,6 +30,8 @@ export async function decideCompanyExecutionApprovalCritical(input: {
   note?: string;
   actorRole?: string;
   tier: string;
+  /** The verified owner decision whose name becomes the approver (C-044). Required for money. */
+  ownerDecisionId?: string;
 }) {
   if (!isCompanyExecutionApproval(input.approval)) {
     throw new Error("Approval is not a company execution decision.");
@@ -43,6 +45,7 @@ export async function decideCompanyExecutionApprovalCritical(input: {
     p_decision: input.decision,
     p_decided_by: input.decidedBy,
     p_note: input.note || null,
+    p_owner_decision_id: input.decision === "APPROVED" ? input.ownerDecisionId || null : null,
     p_audit: {
       id: auditId,
       role: input.actorRole || null,

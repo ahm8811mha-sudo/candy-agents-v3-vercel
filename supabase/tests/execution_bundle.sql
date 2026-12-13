@@ -132,7 +132,7 @@ begin
     v_at text := '2026-12-06T07:41:00.000Z';
     v_hash text := repeat('ee', 32);
     v_owner text := 'أحمد ناصر الأحمد';
-    v_effects jsonb := jsonb_build_object('kind', 'PROJECT_BUDGET_APPROVAL', 'projectId', '00000000-0000-4000-8000-000000000202', 'amountSAR', 5000);
+    v_effects jsonb := jsonb_build_object('kind', 'PROJECT_BUDGET_APPROVAL', 'projectId', '00000000-0000-4000-8000-000000000202', 'approvalId', 'apr-execution-database-regression', 'amountSAR', 5000);
     v_secret text;
     v_payload text;
   begin
@@ -145,6 +145,23 @@ begin
       encode(hmac(v_payload, v_secret, 'sha256'), 'hex'));
   end;
 
+  -- C-044: money needs the verified owner decision, and it must be the one made for this approval.
+  begin
+    perform public.orvanta_decide_execution_bundle('apr-execution-database-regression', 'APPROVED', 'database-regression', null, '{}'::jsonb);
+    raise exception 'an approval of money with no owner decision was accepted';
+  exception when others then
+    if sqlerrm not like 'OWNER_DECISION_REQUIRED%' then raise; end if;
+  end;
+  begin
+    perform public.orvanta_decide_execution_bundle('apr-execution-database-regression', 'APPROVED', 'database-regression', null, '{}'::jsonb, 'od-no-such-decision');
+    raise exception 'an approval naming an unknown owner decision was accepted';
+  exception when others then
+    if sqlerrm not like 'OWNER_DECISION_NOT_VERIFIED%' then raise; end if;
+  end;
+  if (select status from public.company_approvals where id = 'apr-execution-database-regression') <> 'PENDING' then
+    raise exception 'a refused approval changed the approval';
+  end if;
+
   v_first := public.orvanta_decide_execution_bundle(
     'apr-execution-database-regression',
     'APPROVED',
@@ -155,7 +172,8 @@ begin
       'role', 'OWNER',
       'tier', 'T2',
       'detail', 'Atomic approval proof'
-    )
+    ),
+    'od-execution-regression'
   );
   if coalesce((v_first ->> 'idempotent')::boolean, true) then
     raise exception 'first execution approval was incorrectly reported as idempotent';
@@ -171,13 +189,21 @@ begin
      or (select count(*) from public.event_outbox where tenant_id = 'orvanta-execution-test') <> 2 then
     raise exception 'execution approval did not atomically transition every durable artifact';
   end if;
+  -- The approver on every APPROVED row is the name on the verified owner decision.
+  if (select decided_by from public.company_approvals where id = 'apr-execution-database-regression') is distinct from 'أحمد ناصر الأحمد'
+     or (select approved_by from public.projects where id = '00000000-0000-4000-8000-000000000202') is distinct from 'أحمد ناصر الأحمد'
+     or (select approved_by from public.business_actions where id = '00000000-0000-4000-8000-000000000204') is distinct from 'أحمد ناصر الأحمد'
+     or (select owner_decision_id from public.projects where id = '00000000-0000-4000-8000-000000000202') is distinct from 'od-execution-regression' then
+    raise exception 'the approver was not written from the verified owner decision';
+  end if;
 
   v_second := public.orvanta_decide_execution_bundle(
     'apr-execution-database-regression',
     'APPROVED',
     'database-regression',
     'Atomic approval proof',
-    jsonb_build_object('id', 'aud-approval-apr-execution-database-regression-approved')
+    jsonb_build_object('id', 'aud-approval-apr-execution-database-regression-approved'),
+    'od-execution-regression'
   );
   if not coalesce((v_second ->> 'idempotent')::boolean, false)
      or (select count(*) from public.audit_log where id = 'aud-approval-apr-execution-database-regression-approved') <> 1
