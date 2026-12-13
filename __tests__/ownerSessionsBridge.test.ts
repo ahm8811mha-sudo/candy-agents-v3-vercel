@@ -18,7 +18,7 @@ import { GET } from "@/app/api/bridge/security/owner-sessions/route";
 
 const row = (over: Record<string, unknown>) => ({
   id: "1", issued_at: "2026-12-06T09:00:00Z", expires_at: "2027-01-05T09:00:00Z", sid: "a".repeat(32), ip_hash: "h",
-  ua_hash: "u", device_fingerprint: "f", new_device: false, new_ip: false, revoked_at: null, ...over,
+  ua_hash: "u", device_fingerprint: "f", hash_version: "v2", new_device: false, new_ip: false, revoked_at: null, ...over,
 });
 const req = (query = "", headers: Record<string, string> = { "x-agent-bridge-key": "master-key-for-tests" }) =>
   new NextRequest(`http://localhost/api/bridge/security/owner-sessions${query}`, { headers });
@@ -44,8 +44,8 @@ describe("GET /api/bridge/security/owner-sessions", () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body).toMatchObject({ ok: true, since: "2026-12-06T00:00:00.000Z", summary: { total: 3, new_device: 1, new_ip: 2, flagged: 2, revoked: 1 }, policy: { revoked_before: "2026-12-06T08:00:00Z" } });
-    expect(body.issuances[0]).toMatchObject({ id: "3", ip_hash: "h", ua_hash: "u", device_fingerprint: "f", new_device: true, new_ip: true, flagged: true });
-    expect(Object.keys(body.issuances[0]).sort()).toEqual(["device_fingerprint", "expires_at", "flagged", "id", "ip_hash", "issued_at", "new_device", "new_ip", "revoked_at", "sid", "ua_hash"]);
+    expect(body.issuances[0]).toMatchObject({ id: "3", ip_hash: "h", ua_hash: "u", device_fingerprint: "f", hash_version: "v2", new_device: true, new_ip: true, flagged: true });
+    expect(Object.keys(body.issuances[0]).sort()).toEqual(["device_fingerprint", "expires_at", "flagged", "id", "ip_hash", "issued_at", "hash_version", "new_device", "new_ip", "revoked_at", "sid", "ua_hash"]);
     expect(JSON.stringify(body)).not.toContain("master-key-for-tests");
     expect(JSON.stringify(body)).not.toMatch(/"(ip|ip_address|user_agent)"/);
     expect(db.lastQuery.join("|")).not.toMatch(/ip_address|user_agent/);

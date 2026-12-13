@@ -363,6 +363,37 @@ export function assertOwnerSecrets(env, { local = false } = {}) {
   return true;
 }
 
+/**
+ * Hares 13/12: ORVANTA_SESSION_HASH_SECRET keys the owner-session ip_hash / ua_hash (v2). It must be present,
+ * at least 32 characters, and different from the cookie secret, the decision secret and the owner access key.
+ * A local run without it skips the check. Checked on the RAW (trimmed) values; nothing is logged.
+ */
+export function assertSessionHashSecret(env, { local = false } = {}) {
+  const secret = String(env.ORVANTA_SESSION_HASH_SECRET ?? "").trim();
+  if (local && !secret) return false;
+  if (secret.length < OWNER_SECRET_MIN_LENGTH) {
+    throw new Error(`ORVANTA_SESSION_HASH_SECRET is ${secret ? "shorter than" : "missing; it must be at least"} ${OWNER_SECRET_MIN_LENGTH} characters`);
+  }
+  for (const other of ["ORVANTA_OWNER_COOKIE_SECRET", "ORVANTA_OWNER_DECISION_SECRET", "ORVANTA_OWNER_ACCESS_KEY"]) {
+    const value = String(env[other] ?? "").trim();
+    if (value && value === secret) throw new Error(`ORVANTA_SESSION_HASH_SECRET must differ from ${other}`);
+  }
+  return true;
+}
+
+/** Installs the raw session-hash secret (never logged) inside the migration transaction. */
+async function installSessionHashSecret(client, env, log, { local }) {
+  const exists = await client.query("select to_regprocedure('public.orvanta_install_session_hash_secret(text)') as fn");
+  if (!exists.rows[0]?.fn) return;
+  const raw = String(env.ORVANTA_SESSION_HASH_SECRET ?? "").trim();
+  if (!raw) {
+    if (local) return;
+    throw new Error("ORVANTA_SESSION_HASH_SECRET is missing");
+  }
+  await client.query("select public.orvanta_install_session_hash_secret($1)", [raw]);
+  log("owner-session HMAC secret installed");
+}
+
 /** Installs the raw decision secret (never logged) inside the migration transaction. */
 async function installOwnerDecisionSecret(client, env, log, { local }) {
   const exists = await client.query("select to_regprocedure('public.orvanta_install_owner_decision_secret(text)') as fn");
@@ -405,6 +436,7 @@ async function main() {
       return;
     }
     assertOwnerSecrets(process.env);
+    assertSessionHashSecret(process.env);
     log("preflight: owner secrets present, at least 32 characters, and distinct");
     return;
   } else if (args.includes("--release")) {
@@ -414,6 +446,7 @@ async function main() {
       return;
     }
     assertOwnerSecrets(process.env);
+    assertSessionHashSecret(process.env);
     candidates = databaseUrls(process.env);
     if (!candidates.length) throw new Error("production build of main without a database URL; refusing to ship code whose schema cannot be applied");
   } else {
@@ -440,7 +473,10 @@ async function main() {
     if (local) await prepareLocal(client, log);
     await posture(client, "before", log);
     const applied = await applyMigrations(client, migrations, log, {
-      beforeCommit: (tx) => installOwnerDecisionSecret(tx, process.env, log, { local }),
+      beforeCommit: async (tx) => {
+        await installOwnerDecisionSecret(tx, process.env, log, { local });
+        await installSessionHashSecret(tx, process.env, log, { local });
+      },
     });
     log(applied.length ? `${applied.length} migration(s) applied` : "nothing to apply");
     await runSuites(client, suites, log);

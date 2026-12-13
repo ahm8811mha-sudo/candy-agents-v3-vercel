@@ -29,7 +29,9 @@
     "20261206001000_owner_session_tables_append_only.sql",
     "20261206001100_owner_sessions_hashes_only.sql",
     "20261206001200_approver_rule_fires_first_and_strict.sql",
-    "20261206001300_decide_execution_bundle_records_approver.sql"
+    "20261206001300_decide_execution_bundle_records_approver.sql",
+    "20261206001400_owner_session_hash_v2_hmac.sql",
+    "20261206001500_cancel_legacy_approved_archived_approvals.sql"
   ],
   "suites": [
     "supabase/tests/document_access_regression.sql",
