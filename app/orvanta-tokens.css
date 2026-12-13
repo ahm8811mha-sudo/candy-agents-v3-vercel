@@ -1,0 +1,51 @@
+/* Orvanta design tokens (redesign 13/12/2026).
+ * THE single palette source for the office (Linear-style) and the public site
+ * (Stripe-style). Swap the palette by editing only the "palette" block below;
+ * every other stylesheet reads these variables. Chosen by the owner 13/12/2026: palette 1, Lagoon + Saffron (design-notes v2 tokens). */
+@font-face { font-family: "Noto Sans Arabic"; font-style: normal; font-weight: 400 700; font-display: swap; src: url("/fonts/noto-sans-arabic-arabic.woff2") format("woff2"); unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+@font-face { font-family: "Sora"; font-style: normal; font-weight: 400 700; font-display: swap; src: url("/fonts/sora-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+
+:root {
+  /* ── palette (edit here only) ─────────────────────────────── */
+  --ov-frame:        #172A2B; /* app frame / sidebar (green-black) */
+  --ov-frame-2:      #1E3534; /* frame hover */
+  --ov-frame-3:      #26403E; /* frame active */
+  --ov-frame-line:   #2A4241;
+  --ov-frame-text:   #E9E5DC;
+  --ov-frame-muted:  #A9B2AE;
+  --ov-canvas:       #F2EFE8; /* app canvas */
+  --ov-surface:      #FAF8F3; /* cards, never pure white */
+  --ov-surface-2:    #E7E2D8; /* hover, zebra, inset */
+  --ov-line:         #DDD7CB;
+  --ov-line-strong:  #C9C2B4;
+  --ov-text:         #22282B;
+  --ov-text-2:       #5E6468;
+  --ov-primary:      #2E6B66; /* lagoon */
+  --ov-primary-hover:#24564F;
+  --ov-primary-soft: #D7E3DF;
+  --ov-on-primary:   #FAF8F3;
+  --ov-primary-on-dark: #7FB8AF;
+  --ov-accent:       #C98A3A; /* saffron: graphics on light, text only on dark */
+  --ov-accent-text:  #855515;
+  --ov-night:        #172A2B;
+  --ov-night-2:      #1E3B3A;
+  --ov-on-night:     #E9E5DC;
+  --ov-on-night-2:   #A9B2AE;
+  --ov-ok:           #2F7553; --ov-ok-soft:     #E1EEE6;
+  --ov-warn:         #8C5E14; --ov-warn-soft:   #F4EAD6; --ov-warn-mark: #C98A3A;
+  --ov-danger:       #A9433B; --ov-danger-soft: #F5E2DF;
+  --ov-idle:         #7E8784; --ov-idle-soft:   #E9E7E1;
+  /* public gradient (Stripe-style ribbon), brand hues only */
+  --ov-grad-1:       #172A2B;
+  --ov-grad-2:       #24504C;
+  --ov-grad-3:       #2E6B66;
+  --ov-grad-4:       #8FAE9F;
+  --ov-grad-5:       #D9A85E;
+  /* ── type, radius, motion ─────────────────────────────────── */
+  --ov-font: "Noto Sans Arabic", "Sora", "Cairo", system-ui, sans-serif;
+  --ov-font-latin: "Sora", "Noto Sans Arabic", system-ui, sans-serif;
+  --ov-r-sm: 6px; --ov-r-md: 10px; --ov-r-lg: 16px;
+  --ov-fast: 120ms; --ov-base: 200ms; --ov-slow: 480ms;
+  --ov-ease: cubic-bezier(.2, 0, 0, 1);
+  --ov-ease-enter: cubic-bezier(.16, 1, .3, 1);
+}

@@ -1,0 +1,32 @@
+/* Public documents (/privacy, /terms) and the /login shell, Stripe-style pass
+ * (13/12/2026). Presentation only; the text of every document is unchanged.
+ * Their local variables are mapped onto orvanta-tokens.css. */
+.shift-scope, .owner-entry {
+  --shift-stone-50: var(--ov-surface); --shift-stone-100: var(--ov-canvas); --shift-stone-200: var(--ov-surface-2); --shift-stone-300: var(--ov-line-strong);
+  --shift-ink-900: var(--ov-text); --shift-ink-600: var(--ov-text-2);
+  --shift-lagoon-100: var(--ov-primary-soft); --shift-lagoon-600: var(--ov-primary); --shift-lagoon-900: var(--ov-night);
+  --shift-saffron: var(--ov-accent); --shift-mist: var(--ov-on-night); --shift-mist-400: var(--ov-on-night-2);
+  --shift-font: var(--ov-font); --shift-font-latin: var(--ov-font-latin);
+}
+article.public-doc { background: var(--ov-canvas); isolation: isolate; position: relative; }
+article.public-doc::before {
+  content: ""; position: absolute; z-index: -1; inset-inline: 0; top: 0; height: 340px;
+  background: linear-gradient(to left, var(--ov-grad-1) 0%, var(--ov-grad-2) 40%, var(--ov-grad-3) 70%, var(--ov-grad-4) 100%);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 90px), 0 100%);
+}
+article.public-doc .public-doc__bar { background: transparent; border-bottom-color: color-mix(in srgb, var(--ov-on-night) 14%, transparent); }
+article.public-doc .public-doc__brand-ar { color: var(--ov-on-night); }
+article.public-doc .public-doc__brand-en { color: var(--ov-night); }
+article.public-doc .public-doc__bar .shift-mark__b { fill: var(--ov-on-night); }
+article.public-doc .public-doc__bar .shift-mark__a { fill: var(--ov-accent); }
+article.public-doc .public-doc__main { padding-top: clamp(28px, 5vw, 56px); }
+article.public-doc .public-doc__sheet { background: var(--ov-surface); border: 1px solid var(--ov-line); border-radius: var(--ov-r-lg); padding: clamp(24px, 4vw, 48px); }
+article.public-doc h1 { font-size: clamp(2.2rem, 5vw, 3.4rem); }
+article.public-doc h1::after { display: none; }
+article.public-doc .public-doc__aside { padding-top: 120px; }
+@media (max-width: 860px) { article.public-doc::before { height: 260px; } }
+
+.owner-entry .entry-statement { background: linear-gradient(160deg, var(--ov-grad-1) 0%, var(--ov-grad-2) 55%, var(--ov-grad-3) 100%); }
+.owner-entry .entry-code .input { background: var(--ov-surface); border-radius: var(--ov-r-md); }
+.owner-entry .entry-submit { border-radius: var(--ov-r-md); font-weight: 600; }
+.owner-entry .entry-submit:hover { background: var(--ov-primary-hover); }

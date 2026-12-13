@@ -6,6 +6,7 @@ import { EMAIL, PAGES, content, type Lang, type PageId } from "./content";
 import "../brand-shift.css";
 import "./site.css";
 import "./site-extra.css";
+import "./stripe.css";
 
 // The Shift mark: a ring cut at 45 degrees, its two halves shifted apart.
 const PATH_A = "M92.53 27.47 A46 46 0 0 0 27.47 92.53 L44.44 75.56 A22 22 0 0 1 75.56 44.44 Z";

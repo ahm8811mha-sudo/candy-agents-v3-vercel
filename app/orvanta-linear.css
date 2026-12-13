@@ -1,0 +1,185 @@
+/* Office + internal app, Linear-style (redesign 13/12/2026).
+ * Presentation only. Colors come from orvanta-tokens.css. Loaded last. */
+
+/* Map the app's existing variables onto the token set. */
+html [data-theme="orvanta"], html:root {
+  --bg: var(--ov-canvas); --panel: var(--ov-surface); --panel-2: var(--ov-surface-2);
+  --field: var(--ov-surface); --field-2: var(--ov-surface-2);
+  --text: var(--ov-text); --text-strong: var(--ov-text); --muted: var(--ov-text-2); --muted-2: var(--ov-text-2);
+  --primary: var(--ov-primary); --primary-2: var(--ov-primary-hover); --primary-deep: var(--ov-primary-hover);
+  --accent-sky: var(--ov-primary); --accent-sky-soft: var(--ov-surface-2); --accent-sky-wash: var(--ov-primary-soft);
+  --line: var(--ov-line); --line-strong: var(--ov-line-strong);
+  --green: var(--ov-ok); --amber: var(--ov-warn); --red: var(--ov-danger); --bronze: var(--ov-accent-text); --idle: var(--ov-idle);
+  --action-bg: var(--ov-primary); --action-text: var(--ov-on-primary);
+  --font-body: var(--ov-font); --font-display: var(--ov-font);
+  --shadow: none;
+}
+
+/* ── Frame: dark sidebar wraps an inset canvas ─────────────────────── */
+.app-shell .orvanta-workbench-shell { --work-nav: 232px; background: var(--ov-frame); min-height: 100dvh; font-family: var(--ov-font); }
+.app-shell .orvanta-workbench-shell :is(h1,h2,h3,h4,h5,p,a,span,button,input,textarea,select,label,li,td,th,strong,small,b,dd,dt,summary,em,div) { font-family: var(--ov-font); }
+.app-shell .orvanta-workbench-shell :is(kbd, code, pre, .mono) { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; }
+body:has(.orvanta-workbench-shell) { background: var(--ov-frame); }
+body:has(.orvanta-workbench-shell)::before { display: none; }
+
+.app-shell .orvanta-workbench-shell.executive-shell .shell-sidebar {
+  background: var(--ov-frame); color: var(--ov-frame-text); border: 0; box-shadow: none;
+  padding: 14px 10px 16px; width: var(--work-nav);
+  scrollbar-width: thin; scrollbar-color: var(--ov-frame-3) transparent;
+}
+.app-shell .orvanta-workbench-shell .executive-brand { color: var(--ov-frame-text) !important; padding: 4px 8px 14px; gap: 10px; }
+.app-shell .orvanta-workbench-shell .executive-brand strong { font-size: 15px; font-weight: 600; color: var(--ov-frame-text); }
+.app-shell .orvanta-workbench-shell .executive-brand small { color: var(--ov-frame-muted); font-size: 11px; }
+.app-shell .orvanta-workbench-shell .executive-brand .orvanta-lockup--mark {
+  width: 28px !important; height: 28px !important; border: 0; border-radius: 0;
+  background: url("/brand/orvanta-shift-night.svg") center / contain no-repeat !important; box-shadow: none !important;
+}
+.app-shell .orvanta-workbench-shell .executive-brand .orvanta-lockup--mark svg { visibility: hidden; }
+.app-shell .orvanta-workbench-shell .sidebar-company { border-color: var(--ov-frame-line); padding: 10px 8px; margin-bottom: 10px; }
+.app-shell .orvanta-workbench-shell .sidebar-company > span, .app-shell .orvanta-workbench-shell .sidebar-company small { color: var(--ov-frame-muted); }
+.app-shell .orvanta-workbench-shell .sidebar-company strong { color: var(--ov-frame-text); font-size: 13px; font-weight: 600; }
+
+.app-shell .orvanta-workbench-shell .executive-sidebar .shell-link {
+  min-height: 34px; padding: 6px 10px; margin-block: 1px; border-radius: var(--ov-r-sm);
+  color: var(--ov-frame-muted) !important; font-size: 13.5px; font-weight: 500; gap: 10px;
+  transition: background-color var(--ov-fast) var(--ov-ease), color var(--ov-fast) var(--ov-ease);
+}
+.app-shell .orvanta-workbench-shell .executive-sidebar .shell-link svg { width: 16px; height: 16px; }
+.app-shell .orvanta-workbench-shell .executive-sidebar .shell-link:hover { background: var(--ov-frame-2); color: var(--ov-frame-text) !important; }
+.app-shell .orvanta-workbench-shell .executive-sidebar .shell-link.is-active {
+  background: var(--ov-frame-3) !important; color: var(--ov-frame-text) !important; font-weight: 600; box-shadow: none;
+}
+.app-shell .orvanta-workbench-shell .executive-sidebar .shell-link small {
+  margin-inline-start: auto; min-width: 22px; text-align: center; padding: 0 5px; line-height: 18px;
+  border: 1px solid var(--ov-frame-line); border-radius: 4px; font-size: 10.5px; font-family: var(--ov-font-latin);
+  color: var(--ov-frame-muted) !important; font-variant-numeric: tabular-nums;
+}
+.app-shell .orvanta-workbench-shell .executive-sidebar .shell-link.is-active small { color: var(--ov-frame-text) !important; border-color: var(--ov-frame-muted); }
+.app-shell .orvanta-workbench-shell .ov-nav-group { border-top: 1px solid var(--ov-frame-line); margin-top: 14px; padding-top: 10px; }
+.app-shell .orvanta-workbench-shell .ov-nav-group > span { color: var(--ov-frame-muted); font-size: 11.5px; padding-inline: 10px; }
+.app-shell .orvanta-workbench-shell .ov-nav-group a { color: var(--ov-frame-muted); font-size: 13px; min-height: 32px; padding: 5px 10px; border-radius: var(--ov-r-sm); transition: background-color var(--ov-fast) var(--ov-ease), color var(--ov-fast) var(--ov-ease); }
+.app-shell .orvanta-workbench-shell .ov-nav-group a svg { opacity: .55; }
+.app-shell .orvanta-workbench-shell .ov-nav-group a:hover, .app-shell .orvanta-workbench-shell .ov-nav-group a[aria-current=page] { background: var(--ov-frame-2); color: var(--ov-frame-text); }
+.app-shell .orvanta-workbench-shell .sidebar-tools { border-top-color: var(--ov-frame-line); }
+.app-shell .orvanta-workbench-shell .sidebar-tools > button { color: var(--ov-frame-muted); font-size: 12.5px; padding: 8px 10px; border-radius: var(--ov-r-sm); }
+.app-shell .orvanta-workbench-shell .sidebar-tools > button:hover { background: var(--ov-frame-2); color: var(--ov-frame-text); }
+.app-shell .orvanta-workbench-shell .sidebar-tools nav a { color: var(--ov-frame-muted); font-size: 12.5px; padding: 7px 0; }
+.app-shell .orvanta-workbench-shell .sidebar-tools nav a:hover { color: var(--ov-frame-text); }
+.app-shell .orvanta-workbench-shell .sidebar-note { color: var(--ov-frame-muted); font-size: 12px; }
+.app-shell .orvanta-workbench-shell .sidebar-note a { color: var(--ov-primary-on-dark); }
+.app-shell .orvanta-workbench-shell .sidebar-close { border-color: var(--ov-frame-line); color: var(--ov-frame-text); border-radius: var(--ov-r-sm); }
+.app-shell .orvanta-workbench-shell :is(.shell-sidebar a, .shell-sidebar button):focus-visible { outline: 2px solid var(--ov-primary-on-dark); outline-offset: 1px; }
+
+/* Inset canvas */
+.app-shell .orvanta-workbench-shell.executive-shell .shell-main {
+  background: var(--ov-canvas); margin-block: 8px; margin-inline-end: 8px; margin-inline-start: var(--work-nav);
+  min-height: calc(100dvh - 16px); border-radius: 12px; border: 1px solid var(--ov-frame-line); overflow: clip;
+}
+.app-shell .orvanta-workbench-shell.executive-shell .shell-topbar {
+  height: 50px; min-height: 50px; background: color-mix(in srgb, var(--ov-canvas) 92%, transparent);
+  border-bottom: 1px solid var(--ov-line); padding-inline: clamp(12px, 2.4vw, 28px);
+  backdrop-filter: none;
+}
+.app-shell .orvanta-workbench-shell .topbar-company { color: var(--ov-text); font-weight: 600; font-size: 13px; }
+.app-shell .orvanta-workbench-shell .topbar-company span { color: var(--ov-line-strong); }
+.app-shell .orvanta-workbench-shell .shell-topbar__title { color: var(--ov-text-2); font-size: 13px; }
+.app-shell .orvanta-workbench-shell .shell-topbar :is(.mini-pill, .secondary-btn, .cmdk-trigger) {
+  background: var(--ov-surface); border: 1px solid var(--ov-line); border-radius: var(--ov-r-sm) !important; color: var(--ov-text); font-size: 12.5px; min-height: 32px;
+}
+.app-shell .orvanta-workbench-shell .shell-topbar :is(.mini-pill, .secondary-btn, .cmdk-trigger):hover { border-color: var(--ov-line-strong); background: var(--ov-surface-2); }
+.app-shell .orvanta-workbench-shell .shell-topbar kbd { font-size: 10.5px; border: 1px solid var(--ov-line); border-radius: 4px; padding: 0 4px; background: var(--ov-canvas); color: var(--ov-text-2); }
+
+/* ── Content: type, cards, lists ───────────────────────────────────── */
+.app-shell .orvanta-workbench-shell .shell-content { color: var(--ov-text); }
+.app-shell .orvanta-workbench-shell .shell-content :is(.page-head,.workspace-heading,.ov-head,.department-hero,.apple-header,.request-copy) h1 { font-weight: 600; letter-spacing: 0; color: var(--ov-text); }
+.app-shell .orvanta-workbench-shell .shell-content :is(.page-sub,.workspace-intro,.ov-head p) { color: var(--ov-text-2); font-size: 13px; }
+.app-shell .orvanta-workbench-shell .shell-content :is(.ov-section,.workspace-section,.bento-card,.ops-card,.request-panel,.delivery-panel,.report-card,.department-command-card,.department-decision-card,.priority-dossier,.chairman-order) {
+  background: var(--ov-surface); border: 1px solid var(--ov-line); border-radius: var(--ov-r-md); box-shadow: none;
+}
+.app-shell .orvanta-workbench-shell .shell-content :is(.ov-section,.workspace-section) > h2 { font-size: 14px; font-weight: 600; color: var(--ov-text); }
+.app-shell .orvanta-workbench-shell .shell-content .priority-dossier { border-inline-start: 1px solid var(--ov-line); }
+.app-shell .orvanta-workbench-shell .ov-list li, .app-shell .orvanta-workbench-shell .ov-card, .app-shell .orvanta-workbench-shell .ov-drill-panel { background: var(--ov-surface); border-color: var(--ov-line); }
+.app-shell .orvanta-workbench-shell .ov-list li { transition: background-color var(--ov-fast) var(--ov-ease); }
+.app-shell .orvanta-workbench-shell .ov-list li:hover { background: var(--ov-surface-2); }
+.app-shell .orvanta-workbench-shell .ov-card { border-inline-start: 1px solid var(--ov-line); border-radius: var(--ov-r-md); }
+.app-shell .orvanta-workbench-shell :is(.ov-card .ov-rec, .ov-drill-reason) { background: var(--ov-surface-2); }
+.app-shell .orvanta-workbench-shell .ov-counters > div, .app-shell .orvanta-workbench-shell .ov-counters > a, .app-shell .orvanta-workbench-shell .ov-counter-btn {
+  background: var(--ov-surface); border: 1px solid var(--ov-line); border-radius: var(--ov-r-md);
+  transition: border-color var(--ov-fast) var(--ov-ease), background-color var(--ov-fast) var(--ov-ease);
+}
+.app-shell .orvanta-workbench-shell .ov-counter-btn:hover, .app-shell .orvanta-workbench-shell .ov-counters > a:hover { border-color: var(--ov-line-strong); background: var(--ov-surface-2); }
+.app-shell .orvanta-workbench-shell .ov-counter-btn[aria-expanded=true] { background: var(--ov-surface); border-color: var(--ov-primary); box-shadow: inset 0 -2px 0 var(--ov-primary); }
+.app-shell .orvanta-workbench-shell :is(.ov-counters strong, .ov-counter-btn strong, .decide-summary b, .workspace-metrics strong) { font-family: var(--ov-font-latin); font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 0; color: var(--ov-text); }
+.app-shell .orvanta-workbench-shell :is(.ov-counters span, .ov-counter-btn span) { color: var(--ov-text-2); }
+.app-shell .orvanta-workbench-shell .ov-work-shortcuts a { background: var(--ov-surface); border-color: var(--ov-line); border-radius: var(--ov-r-sm); font-weight: 500; font-size: 13px; transition: background-color var(--ov-fast) var(--ov-ease), border-color var(--ov-fast) var(--ov-ease); }
+.app-shell .orvanta-workbench-shell .ov-work-shortcuts a:hover { background: var(--ov-surface-2); border-color: var(--ov-line-strong); }
+
+/* Status chips: one color rule everywhere */
+.app-shell .orvanta-workbench-shell .ov-tag { border-radius: 5px; font-size: 11.5px; font-weight: 600; padding: 1px 8px; background: var(--ov-idle-soft); color: var(--ov-text-2); line-height: 1.7; }
+.app-shell .orvanta-workbench-shell .ov-tag.is-green { background: var(--ov-ok-soft); color: var(--ov-ok); }
+.app-shell .orvanta-workbench-shell .ov-tag.is-amber { background: var(--ov-warn-soft); color: var(--ov-warn); }
+.app-shell .orvanta-workbench-shell .ov-tag.is-red { background: var(--ov-danger-soft); color: var(--ov-danger); }
+.app-shell .orvanta-workbench-shell .ov-dot.working { background: var(--ov-ok); }
+.app-shell .orvanta-workbench-shell .ov-dot.waiting { background: var(--ov-warn-mark); }
+.app-shell .orvanta-workbench-shell .ov-dot.blocked { background: var(--ov-danger); }
+.app-shell .orvanta-workbench-shell .ov-dot.idle { background: var(--ov-idle); }
+.app-shell .orvanta-workbench-shell .ov-alert { background: var(--ov-danger-soft); border-color: color-mix(in srgb, var(--ov-danger) 30%, transparent); color: var(--ov-danger); border-radius: var(--ov-r-sm); }
+.app-shell .orvanta-workbench-shell .ov-ok { background: var(--ov-ok-soft); border-color: color-mix(in srgb, var(--ov-ok) 30%, transparent); color: var(--ov-ok); border-radius: var(--ov-r-sm); }
+.app-shell .orvanta-workbench-shell .ov-stations li { background: var(--ov-surface-2); color: var(--ov-text-2); border-radius: 5px; }
+.app-shell .orvanta-workbench-shell .ov-stations li.is-done { background: var(--ov-ok-soft); color: var(--ov-ok); }
+.app-shell .orvanta-workbench-shell .ov-stations li.is-blocked { background: var(--ov-danger-soft); color: var(--ov-danger); }
+.app-shell .orvanta-workbench-shell .ov-stations li.is-current { background: var(--ov-surface); border-color: var(--ov-primary); color: var(--ov-primary); }
+.app-shell .orvanta-workbench-shell .ov-stations li.is-decision { background: var(--ov-warn-soft); color: var(--ov-warn); }
+
+/* Buttons and fields */
+.app-shell .orvanta-workbench-shell .shell-content :is(.ov-btn, .secondary-btn) {
+  background: var(--ov-surface); border: 1px solid var(--ov-line-strong); color: var(--ov-text); border-radius: var(--ov-r-sm);
+  font-weight: 500; transition: background-color var(--ov-fast) var(--ov-ease), border-color var(--ov-fast) var(--ov-ease);
+}
+.app-shell .orvanta-workbench-shell .shell-content :is(.ov-btn, .secondary-btn):hover:not(:disabled) { background: var(--ov-surface-2); border-color: var(--ov-text-2); }
+.app-shell .orvanta-workbench-shell .shell-content :is(.primary-btn, .ov-btn.is-primary) {
+  background: var(--ov-primary); border: 1px solid var(--ov-primary); color: var(--ov-on-primary); border-radius: var(--ov-r-sm); box-shadow: none; font-weight: 600;
+  transition: background-color var(--ov-fast) var(--ov-ease);
+}
+.app-shell .orvanta-workbench-shell .shell-content :is(.primary-btn, .ov-btn.is-primary):hover:not(:disabled) { background: var(--ov-primary-hover); border-color: var(--ov-primary-hover); }
+.app-shell .orvanta-workbench-shell .shell-content .ov-btn.is-danger { color: var(--ov-danger); border-color: color-mix(in srgb, var(--ov-danger) 35%, var(--ov-surface)); }
+.app-shell .orvanta-workbench-shell .shell-content .ov-btn.is-quiet { background: transparent; border-color: transparent; color: var(--ov-text-2); }
+.app-shell .orvanta-workbench-shell .shell-content :is(input:not([type=checkbox]):not([type=radio]), textarea, select, .input, .ov-note) {
+  background: var(--ov-surface); border: 1px solid var(--ov-line-strong); border-radius: var(--ov-r-sm); color: var(--ov-text);
+  transition: border-color var(--ov-fast) var(--ov-ease), box-shadow var(--ov-fast) var(--ov-ease);
+}
+.app-shell .orvanta-workbench-shell .shell-content :is(input, textarea, select, .input, .ov-note):focus { outline: none; border-color: var(--ov-primary); box-shadow: 0 0 0 3px var(--ov-primary-soft); }
+.app-shell .orvanta-workbench-shell .shell-content :is(a, button, summary, [tabindex]):focus-visible { outline: 2px solid var(--ov-primary); outline-offset: 2px; }
+.app-shell .orvanta-workbench-shell .shell-content .section-tabs > :is(button, a) { border-radius: var(--ov-r-sm); }
+.app-shell .orvanta-workbench-shell .shell-content .section-tabs > :is(button, a)[aria-selected=true],
+.app-shell .orvanta-workbench-shell .shell-content .section-tabs > :is(button, a).is-active { background: var(--ov-text); color: var(--ov-surface); border-color: var(--ov-text); }
+
+/* ── Live office: calm, tidy, not game-like ───────────────────────── */
+.app-shell .orvanta-workbench-shell .ov-room { background: var(--ov-surface); border: 1px solid var(--ov-line); border-radius: var(--ov-r-md); }
+.app-shell .orvanta-workbench-shell .ov-room.is-board { background: color-mix(in srgb, var(--ov-accent) 7%, var(--ov-surface)); border-color: color-mix(in srgb, var(--ov-accent) 28%, var(--ov-line)); }
+.app-shell .orvanta-workbench-shell .ov-room.is-governance { background: color-mix(in srgb, var(--ov-primary) 5%, var(--ov-surface)); }
+.app-shell .orvanta-workbench-shell .ov-room header h3 { font-size: 13.5px; font-weight: 600; }
+.app-shell .orvanta-workbench-shell .ov-room header a { color: var(--ov-primary); }
+.app-shell .orvanta-workbench-shell .ov-deskbtn { background: var(--ov-canvas); border: 1px solid var(--ov-line); border-radius: var(--ov-r-sm); transition: border-color var(--ov-fast) var(--ov-ease), background-color var(--ov-fast) var(--ov-ease); }
+.app-shell .orvanta-workbench-shell .ov-deskbtn::after { display: none; }
+.app-shell .orvanta-workbench-shell .ov-deskbtn:hover { background: var(--ov-surface); border-color: var(--ov-line-strong); }
+.app-shell .orvanta-workbench-shell .ov-deskbtn[aria-pressed=true] { background: var(--ov-surface); border-color: var(--ov-primary); box-shadow: inset 0 0 0 1px var(--ov-primary); }
+.app-shell .orvanta-workbench-shell .ov-avatar { background: var(--ov-primary-soft); color: var(--ov-primary-hover); font-weight: 600; width: 30px; height: 30px; font-size: 12.5px; }
+.app-shell .orvanta-workbench-shell .ov-person small, .app-shell .orvanta-workbench-shell .ov-desk-meta, .app-shell .orvanta-workbench-shell .ov-legend, .app-shell .orvanta-workbench-shell .ov-live { color: var(--ov-text-2); }
+.app-shell .orvanta-workbench-shell .ov-live i { background: var(--ov-ok); }
+.app-shell .orvanta-workbench-shell .ov-score { background: var(--ov-surface-2); }
+.app-shell .orvanta-workbench-shell .ov-score span { background: var(--ov-ok); }
+
+/* ── Mobile ────────────────────────────────────────────────────────── */
+@media (max-width: 1150px) { .app-shell .orvanta-workbench-shell { --work-nav: 210px; } }
+@media (max-width: 960px) {
+  .app-shell .orvanta-workbench-shell.executive-shell .shell-main { margin: 0; border: 0; border-radius: 0; min-height: 100dvh; }
+  .app-shell .orvanta-workbench-shell.executive-shell .shell-sidebar { width: min(280px, 86vw); }
+  .app-shell .orvanta-workbench-shell .executive-backdrop { background: color-mix(in srgb, var(--ov-frame) 55%, transparent); }
+  .app-shell .orvanta-workbench-shell .mobile-work-nav { background: var(--ov-surface); border-top: 1px solid var(--ov-line); }
+  .app-shell .orvanta-workbench-shell .mobile-work-nav a { color: var(--ov-text-2); font-size: 10.5px; border-radius: var(--ov-r-sm); }
+  .app-shell .orvanta-workbench-shell .mobile-work-nav a[aria-current=page] { color: var(--ov-primary); background: var(--ov-primary-soft); font-weight: 600; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-shell .orvanta-workbench-shell *, .app-shell .orvanta-workbench-shell *::before, .app-shell .orvanta-workbench-shell *::after { transition-duration: 0s !important; animation-duration: 0s !important; }
+}
