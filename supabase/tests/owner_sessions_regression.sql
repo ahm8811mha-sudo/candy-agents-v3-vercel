@@ -7,6 +7,10 @@
 begin;
 set search_path = public, extensions, pg_temp;
 
+-- The v2 hashes need the session-hash key. A test key is installed inside this rolled-back transaction, so the
+-- installed production key (if any) is restored by the rollback.
+select public.orvanta_install_session_hash_secret('c044-test-session-hash-secret-0123456789abcdef');
+
 create function pg_temp.expect_error(p_sql text, p_expected text) returns void language plpgsql as $$
 begin
   begin
@@ -26,32 +30,68 @@ declare
 begin
   -- First sight of a device and an address: both new.
   r := public.orvanta_log_owner_cookie_issuance('c044-sid-1', v_exp, '198.51.100.1', 'UA-1', 'c044-fp-1');
-  if r <> '{"new_device": true, "new_ip": true}'::jsonb then raise exception 'first issuance flags: %', r; end if;
+  if r <> '{"new_device": true, "new_ip": true, "hash_version": "v2"}'::jsonb then raise exception 'first issuance flags: %', r; end if;
   -- Same device, same address: nothing new.
   r := public.orvanta_log_owner_cookie_issuance('c044-sid-2', v_exp, '198.51.100.1', 'UA-1', 'c044-fp-1');
-  if r <> '{"new_device": false, "new_ip": false}'::jsonb then raise exception 'repeat issuance flags: %', r; end if;
+  if r <> '{"new_device": false, "new_ip": false, "hash_version": "v2"}'::jsonb then raise exception 'repeat issuance flags: %', r; end if;
   -- Same device, other address.
   r := public.orvanta_log_owner_cookie_issuance('c044-sid-3', v_exp, '198.51.100.2', 'UA-1', 'c044-fp-1');
-  if r <> '{"new_device": false, "new_ip": true}'::jsonb then raise exception 'new ip flags: %', r; end if;
+  if r <> '{"new_device": false, "new_ip": true, "hash_version": "v2"}'::jsonb then raise exception 'new ip flags: %', r; end if;
   -- Other device, known address.
   r := public.orvanta_log_owner_cookie_issuance('c044-sid-4', v_exp, '198.51.100.1', 'UA-2', 'c044-fp-2');
-  if r <> '{"new_device": true, "new_ip": false}'::jsonb then raise exception 'new device flags: %', r; end if;
+  if r <> '{"new_device": true, "new_ip": false, "hash_version": "v2"}'::jsonb then raise exception 'new device flags: %', r; end if;
   if (select count(*) from public.owner_session_issuances where sid like 'c044-sid-%') <> 4 then raise exception 'issuances not all logged'; end if;
-  if (select ua_hash from public.owner_session_issuances where sid = 'c044-sid-1') <> encode(sha256(convert_to('UA-1', 'UTF8')), 'hex') then
-    raise exception 'ua hash is not sha256 of the user agent';
+  if (select ua_hash from public.owner_session_issuances where sid = 'c044-sid-1')
+     <> encode(hmac(convert_to('UA-1', 'UTF8'), convert_to('c044-test-session-hash-secret-0123456789abcdef', 'UTF8'), 'sha256'), 'hex') then
+    raise exception 'ua hash is not HMAC-SHA256 of the user agent with the session-hash key';
   end if;
-  -- Hashes only: the raw IP and user-agent are never stored, and the IP hash is sha256 of the address.
+  if (select ip_hash from public.owner_session_issuances where sid = 'c044-sid-1')
+     <> encode(hmac(convert_to('198.51.100.1', 'UTF8'), convert_to('c044-test-session-hash-secret-0123456789abcdef', 'UTF8'), 'sha256'), 'hex') then
+    raise exception 'ip hash is not HMAC-SHA256 of the address with the session-hash key';
+  end if;
+  if exists (select 1 from public.owner_session_issuances where sid like 'c044-sid-%' and hash_version <> 'v2') then
+    raise exception 'a new issuance is not tagged v2';
+  end if;
+  if exists (select 1 from public.owner_session_issuances where hash_version not in ('v1', 'v2')) then
+    raise exception 'a row has no hash version';
+  end if;
+  -- Hashes only: the raw IP and user-agent are never stored, and the IP hash is HMAC-SHA256 of the address.
   if exists (select 1 from public.owner_session_issuances where sid like 'c044-sid-%' and (ip_address is not null or user_agent is not null)) then
     raise exception 'a raw ip or user-agent was stored';
   end if;
-  if (select ip_hash from public.owner_session_issuances where sid = 'c044-sid-1') <> encode(sha256(convert_to('198.51.100.1', 'UTF8')), 'hex') then
-    raise exception 'ip hash is not sha256 of the address';
-  end if;
+
   if exists (select 1 from public.owner_session_issuances where ip_address is not null or user_agent is not null) then
     raise exception 'a stored raw ip or user-agent remains in the log';
   end if;
   perform pg_temp.expect_error($q$select public.orvanta_log_owner_cookie_issuance('c044-sid-1', now(), '198.51.100.1', 'UA-1', 'c044-fp-1')$q$, 'duplicate key');
   perform pg_temp.expect_error($q$select public.orvanta_log_owner_cookie_issuance('', now(), 'x', 'x', 'x')$q$, 'OWNER_SESSION_SID_REQUIRED');
+end
+$$;
+
+-- Rows tagged v1 (written before the keyed hash) are never compared: a v1 row with the same device and address
+-- does not make a v2 issuance "seen before".
+do $$
+declare
+  r jsonb;
+begin
+  insert into public.owner_session_issuances (sid, expires_at, ip_hash, ua_hash, device_fingerprint, new_device, new_ip, hash_version)
+  values ('c044-v1-old', now() + interval '1 day', 'x', 'y', 'c044-fp-v1-only', false, false, 'v1');
+  r := public.orvanta_log_owner_cookie_issuance('c044-sid-v2-after-v1', now() + interval '30 days', '198.51.100.77', 'UA-9', 'c044-fp-v1-only');
+  if (r ->> 'new_device')::boolean is not true then raise exception 'a v1 row was compared for new_device: %', r; end if;
+end
+$$;
+
+-- Fail closed: without the key nothing is logged (and the sign-in route issues no cookie when the log write fails).
+do $$
+declare
+  v_before bigint;
+begin
+  delete from orvanta_private.session_hash_secret where k = 'hmac';
+  select count(*) into v_before from public.owner_session_issuances;
+  perform pg_temp.expect_error($q$select public.orvanta_log_owner_cookie_issuance('c044-sid-nokey', now() + interval '1 day', '198.51.100.5', 'UA', 'c044-fp-nokey')$q$, 'OWNER_SESSION_HASH_SECRET_NOT_INSTALLED');
+  if (select count(*) from public.owner_session_issuances) <> v_before then raise exception 'a row was written without the key'; end if;
+  perform pg_temp.expect_error($q$select public.orvanta_install_session_hash_secret('short')$q$, 'SESSION_HASH_SECRET_TOO_SHORT');
+  perform public.orvanta_install_session_hash_secret('c044-test-session-hash-secret-0123456789abcdef');
 end
 $$;
 
