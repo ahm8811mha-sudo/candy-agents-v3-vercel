@@ -419,13 +419,30 @@ export async function closureReport(tenantId = getTenantId()) {
   const approvedWithoutApprover: Array<{ table: string; column: string; id: string; status: string }> = [];
   // Exempt only when the row carries an explicit closure label (archived by an owner order,
   // closed by this order, or marked LEGACY); each is listed, none is hidden.
+  const approvedMoneyRows: Array<Record<string, unknown>> = [];
   const legacyApprovedExempt: Array<{ table: string; column: string; id: string; status: string; label: string }> = [];
   for (const c of coverageRows) {
     for (const col of c.status_columns) {
       const { data, error } = await client.from(c.table_name).select("*").eq(col, "APPROVED").limit(500);
       if (error) continue;
       for (const row of (data || []) as Row[]) {
-        if (hasApprover(row)) continue;
+        if (hasApprover(row)) {
+          // An APPROVED row that does name its approver is still listed when it carries money, with every
+          // status column and its archive marks, so an approved-but-archived amount is seen, not assumed away.
+          const money = Math.max(...["amount", "amount_sar", "approved_budget", "budget", "budget_sar"].map((k) => Number(row[k]) || 0));
+          if (money > 0 && approvedMoneyRows.length < 100) {
+            const m = asMeta(row.metadata);
+            approvedMoneyRows.push({
+              table: c.table_name, column: col, id: String(row.id ?? row.key ?? "?"), moneySAR: money,
+              status: row.status == null ? null : String(row.status), approvalStatus: row.approval_status == null ? null : String(row.approval_status),
+              approver: APPROVER_COLS.map((k) => (row[k] ? `${k}` : null)).filter(Boolean).join(",") || null,
+              archived: m.archived ? { reason: String(asMeta(m.archived).reason || ""), at: String(asMeta(m.archived).at || ""), by: String(asMeta(m.archived).by || "") } : (row.archived_at ? { at: String(row.archived_at) } : null),
+              ownerClose: m.ownerClose ? true : false,
+              createdAt: row.created_at ? String(row.created_at) : null, updatedAt: row.updated_at ? String(row.updated_at) : null,
+            });
+          }
+          continue;
+        }
         const meta = asMeta(row.metadata);
         const label = AUDIT_HISTORY_TABLE.test(c.table_name) ? "LEGACY:audit-history (append-only record of a past event, not an approval; not rewritten)" : meta.ownerClose ? "ownerClose" : meta.archived ? `archived:${String(asMeta(meta.archived).reason || "")}` : (row.auth_legacy === true || upper(meta.label) === "LEGACY") ? "LEGACY" : "";
         const entry = { table: c.table_name, column: col, id: String(row.id ?? row.key ?? "?"), status: String(row[col]) };
@@ -468,7 +485,7 @@ export async function closureReport(tenantId = getTenantId()) {
     openApprovals: openApprovals.map((a) => ({ id: a.id, type: a.type, status: a.status, amountSAR: a.amount ?? null })),
     tables, policies, intakeFreeze: freeze,
     approverRule: coverageError ? { error: coverageError.message } : { tables: coverageRows.length, installedOn: coverageRows.filter((c) => c.rule_installed).length, firstOn: coverageRows.filter((c) => c.rule_first !== false).length, missing: coverageRows.filter((c) => !c.rule_installed || c.rule_first === false).map((c) => c.table_name) },
-    approvedWithoutApprover, legacyApprovedExempt,
+    approvedWithoutApprover, legacyApprovedExempt, approvedMoneyRows,
     applied: resultRow ? { at: resultRow.updated_at, ...(resultRow.value as Row) } : null,
     untouched: UNTOUCHED_TABLES,
   };
