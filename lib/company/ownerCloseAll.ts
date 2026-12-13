@@ -25,7 +25,7 @@
 import { getSupabaseAdmin } from "../supabase";
 import { getTenantId } from "../tenant";
 import { archiveApprovalCritical, hydrateApprovals, listApprovals, type ApprovalItem } from "../approvals";
-import { isArchived, isMonetarySpend } from "./spendChain";
+import { archivedMark, isArchived, isMonetarySpend } from "./spendChain";
 import { setSetting } from "./ownerDecisions";
 import { appendWorkEvent } from "./workEvents";
 import { OWNER_CLOSE_NOTE, readIntakeFreeze, setIntakeFreeze } from "./intakeFreeze";
@@ -394,6 +394,14 @@ export async function closureReport(tenantId = getTenantId()) {
   const allApprovals = listApprovals();
   const openApprovals = allApprovals.filter(isClosableApproval);
   const approvedApprovalsSAR = allApprovals.filter((a) => a.status === "APPROVED" && !isArchived(a) && isMonetarySpend(a.amount)).reduce((s, a) => s + Number(a.amount || 0), 0);
+  // Money requests that are APPROVED but carry an archive mark are left out of the total above (archived is
+  // not cancelled). They are listed here, each with who archived it and why, so nothing is exempt unseen.
+  const approvedArchivedSpend = allApprovals
+    .filter((a) => a.status === "APPROVED" && isArchived(a) && isMonetarySpend(a.amount))
+    .map((a) => {
+      const mark = archivedMark(a);
+      return { id: a.id, type: a.type, title: String(a.title || "").slice(0, 80), amountSAR: Number(a.amount), decidedBy: a.decidedBy ?? null, decidedAt: a.decidedAt ?? null, archived: mark ? { reason: mark.reason, at: mark.at, by: mark.by, note: mark.note ?? null } : null };
+    });
   const commands = await readCommands(client, tenantId);
   const openCommands = commands.rows.filter((r) => upper(r.status) !== "CLOSED");
 
@@ -456,6 +464,7 @@ export async function closureReport(tenantId = getTenantId()) {
       openIdeas: pick("company_ideas"), openProjects: pick("projects"), openSteps: pick("tasks"), openActions: pick("business_actions"),
       openChairmanCommands: openCommands.length,
     },
+    approvedArchivedSpend,
     openApprovals: openApprovals.map((a) => ({ id: a.id, type: a.type, status: a.status, amountSAR: a.amount ?? null })),
     tables, policies, intakeFreeze: freeze,
     approverRule: coverageError ? { error: coverageError.message } : { tables: coverageRows.length, installedOn: coverageRows.filter((c) => c.rule_installed).length, firstOn: coverageRows.filter((c) => c.rule_first !== false).length, missing: coverageRows.filter((c) => !c.rule_installed || c.rule_first === false).map((c) => c.table_name) },
