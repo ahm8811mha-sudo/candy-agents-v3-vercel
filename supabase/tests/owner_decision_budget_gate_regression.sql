@@ -54,34 +54,39 @@ begin
 
   -- The #7 shape: APPROVED with a positive budget and no owner decision.
   perform pg_temp.expect_error(format(
-    'insert into public.projects (id, tenant_id, name, request, status, budget, approved_budget, approval_status, financial_snapshot) values (%L, %L, %L, %L, %L, 5000, 5000, %L, %L)',
-    v_auto, v_tenant, 'AUTO 5000', 'AUTO', 'ACTIVE', 'APPROVED', '{"approval":{"gate":"AUTO","budget":0}}'), 'PROJECT_BUDGET_APPROVAL_REQUIRED');
+    'insert into public.projects (id, tenant_id, name, request, status, budget, approved_budget, approval_status, financial_snapshot, approved_by) values (%L, %L, %L, %L, %L, 5000, 5000, %L, %L, %L)',
+    v_auto, v_tenant, 'AUTO 5000', 'AUTO', 'ACTIVE', 'APPROVED', '{"approval":{"gate":"AUTO","budget":0}}', 'test-owner'), 'PROJECT_BUDGET_APPROVAL_REQUIRED');
+  -- C-044: the same row naming no approver is refused by the approver rule, which fires first.
+  perform pg_temp.expect_error(format(
+    'insert into public.projects (id, tenant_id, name, request, status, budget, approved_budget, approval_status) values (%L, %L, %L, %L, %L, 5000, 5000, %L)',
+    gen_random_uuid(), v_tenant, 'AUTO 5000 bare', 'AUTO', 'ACTIVE', 'APPROVED'), 'APPROVAL_APPROVER_REQUIRED');
 
   -- The old execution-bundle default: APPROVED while asking for money is stored as PENDING.
-  insert into public.projects (id, tenant_id, name, request, status, budget, approved_budget, approval_status)
-  values (v_default, v_tenant, 'Default approved', 'x', 'ACTIVE', 3000, 0, 'APPROVED');
+  perform pg_temp.expect_error(format('insert into public.projects (id, tenant_id, name, request, status, budget, approved_budget, approval_status) values (%L, %L, %L, %L, %L, 3000, 0, %L)', v_default, v_tenant, 'Default approved', 'x', 'ACTIVE', 'APPROVED'), 'APPROVAL_APPROVER_REQUIRED');
+  insert into public.projects (id, tenant_id, name, request, status, budget, approved_budget, approval_status, approved_by)
+  values (v_default, v_tenant, 'Default approved', 'x', 'ACTIVE', 3000, 0, 'APPROVED', 'test-owner');
   select approval_status into v_status from public.projects where id = v_default;
   if v_status <> 'PENDING' then raise exception 'APPROVED without a decision must be stored as PENDING, got %', v_status; end if;
 
   -- A pending project cannot be flipped to APPROVED 5,000 without a decision.
   insert into public.projects (id, tenant_id, name, request, status, budget, approved_budget, approval_status)
   values (v_gated, v_tenant, 'Gated', 'needs money', 'ACTIVE', 5000, 0, 'PENDING');
-  perform pg_temp.expect_error(format('update public.projects set approval_status = %L, approved_budget = 5000 where id = %L', 'APPROVED', v_gated), 'PROJECT_BUDGET_APPROVAL_REQUIRED');
+  perform pg_temp.expect_error(format('update public.projects set approval_status = %L, approved_budget = 5000, approved_by = ''test-owner'' where id = %L', 'APPROVED', v_gated), 'PROJECT_BUDGET_APPROVAL_REQUIRED');
 
   -- A company_approvals row, even one marked APPROVED by an employee or by "ahmad", is not an owner decision.
   insert into public.company_approvals (id, tenant_id, type, title, detail, amount, requested_role, status, created_at, decided_at, decided_by, metadata)
   values ('apr-execution-' || v_gated::text, v_tenant, 'BUDGET', 'Gated budget', 'test', 5000, 'OWNER', 'APPROVED', now(), now(), 'ahmad', jsonb_build_object('entityId', v_gated::text));
-  perform pg_temp.expect_error(format('update public.projects set approval_status = %L, approved_budget = 5000 where id = %L', 'APPROVED', v_gated), 'PROJECT_BUDGET_APPROVAL_REQUIRED');
+  perform pg_temp.expect_error(format('update public.projects set approval_status = %L, approved_budget = 5000, approved_by = ''test-owner'' where id = %L', 'APPROVED', v_gated), 'PROJECT_BUDGET_APPROVAL_REQUIRED');
 
   -- An owner decision by someone else, for another project, of another kind or below the amount does not count.
   perform pg_temp.record_owner('od-other-project', v_tenant, 'أحمد ناصر الأحمد', 'x', date '2026-12-06', 't', jsonb_build_object('kind', 'PROJECT_BUDGET_APPROVAL', 'projectId', gen_random_uuid()::text, 'amountSAR', 5000));
   perform pg_temp.record_owner('od-other-kind', v_tenant, 'أحمد ناصر الأحمد', 'x', date '2026-12-06', 't', jsonb_build_object('kind', 'PROJECTS_CANCELLED', 'projectId', v_gated::text, 'amountSAR', 5000));
   perform pg_temp.record_owner('od-too-small', v_tenant, 'أحمد ناصر الأحمد', 'x', date '2026-12-06', 't', jsonb_build_object('kind', 'PROJECT_BUDGET_APPROVAL', 'projectId', v_gated::text, 'amountSAR', 3000));
-  perform pg_temp.expect_error(format('update public.projects set approval_status = %L, approved_budget = 5000 where id = %L', 'APPROVED', v_gated), 'PROJECT_BUDGET_APPROVAL_REQUIRED');
+  perform pg_temp.expect_error(format('update public.projects set approval_status = %L, approved_budget = 5000, approved_by = ''test-owner'' where id = %L', 'APPROVED', v_gated), 'PROJECT_BUDGET_APPROVAL_REQUIRED');
 
   -- The owner's recorded decision for the project that covers the amount releases it, and the change is audited.
   perform pg_temp.record_owner('od-ok', v_tenant, 'أحمد ناصر الأحمد', 'أعتمد 5000', date '2026-12-06', 'test', jsonb_build_object('kind', 'PROJECT_BUDGET_APPROVAL', 'projectId', v_gated::text, 'amountSAR', 5000));
-  update public.projects set approval_status = 'APPROVED', approved_budget = 5000 where id = v_gated;
+  update public.projects set approval_status = 'APPROVED', approved_budget = 5000, approved_by = 'test-owner' where id = v_gated;
   select approved_budget into v_budget from public.projects where id = v_gated;
   if v_budget <> 5000 then raise exception 'the owner decision did not release the budget'; end if;
   if not exists (select 1 from public.orvanta_work_events where entity_id = v_gated::text and action = 'project_budget_change' and to_state = 'APPROVED:5000' and evidence::jsonb ->> 'ownerDecisionId' = 'od-ok') then
@@ -103,7 +108,8 @@ declare
 begin
   perform pg_temp.expect_error(format('insert into public.company_ideas (id, tenant_id, title, status, source, budget_sar, created_at) values (%L, %L, %L, %L, %L, 1200, now())', 'idea-t-budget', v_tenant, 't', 'UNDER_STUDY', 'TEAM'), 'TEAM_IDEA_BUDGET_ZERO');
   perform pg_temp.expect_error(format('insert into public.company_ideas (id, tenant_id, title, status, source, budget_sar, created_at) values (%L, %L, %L, %L, %L, 0, now())', 'idea-t-status', v_tenant, 't', 'PENDING_APPROVAL', 'TEAM'), 'TEAM_IDEA_STARTS_AS_PROPOSAL');
-  perform pg_temp.expect_error(format('insert into public.company_ideas (id, tenant_id, title, status, source, budget_sar, created_at) values (%L, %L, %L, %L, %L, 0, now())', 'idea-t-approved', v_tenant, 't', 'APPROVED', 'TEAM'), 'TEAM_IDEA_STARTS_AS_PROPOSAL');
+  perform pg_temp.expect_error(format('insert into public.company_ideas (id, tenant_id, title, status, source, budget_sar, created_at) values (%L, %L, %L, %L, %L, 0, now())', 'idea-t-approved', v_tenant, 't', 'APPROVED', 'TEAM'), 'APPROVAL_APPROVER_REQUIRED');
+  perform pg_temp.expect_error(format('insert into public.company_ideas (id, tenant_id, title, status, source, budget_sar, created_at, approved_by) values (%L, %L, %L, %L, %L, 0, now(), %L)', 'idea-t-approved-2', v_tenant, 't', 'APPROVED', 'TEAM', 'test-owner'), 'TEAM_IDEA_STARTS_AS_PROPOSAL');
 
   insert into public.company_ideas (id, tenant_id, title, status, source, budget_sar, created_at) values ('idea-t-ok', v_tenant, 't', 'UNDER_STUDY', 'TEAM', 0, now());
   -- Re-saving an existing idea (an insert that conflicts) is not blocked.
@@ -120,9 +126,10 @@ begin
   update public.company_ideas set status = 'PENDING_APPROVAL' where id = 'idea-t-ok';
 
   -- Not without Ahmad's recorded decision.
-  perform pg_temp.expect_error('update public.company_ideas set status = ''APPROVED'' where id = ''idea-t-ok''', 'TEAM_IDEA_OWNER_DECISION_REQUIRED');
+  perform pg_temp.expect_error('update public.company_ideas set status = ''APPROVED'' where id = ''idea-t-ok''', 'APPROVAL_APPROVER_REQUIRED');
+  perform pg_temp.expect_error('update public.company_ideas set status = ''APPROVED'', approved_by = ''test-owner'' where id = ''idea-t-ok''', 'TEAM_IDEA_OWNER_DECISION_REQUIRED');
   perform pg_temp.record_owner('od-idea-wrong', v_tenant, 'أحمد ناصر الأحمد', 'x', date '2026-12-06', 't', jsonb_build_object('kind', 'IDEA_APPROVAL', 'ideaId', 'idea-other'));
-  perform pg_temp.expect_error('update public.company_ideas set status = ''APPROVED'' where id = ''idea-t-ok''', 'TEAM_IDEA_OWNER_DECISION_REQUIRED');
+  perform pg_temp.expect_error('update public.company_ideas set status = ''APPROVED'', approved_by = ''test-owner'' where id = ''idea-t-ok''', 'TEAM_IDEA_OWNER_DECISION_REQUIRED');
   perform pg_temp.record_owner('od-idea-ok', v_tenant, 'أحمد ناصر الأحمد', 'أعتمد الفكرة', date '2026-12-06', 't', jsonb_build_object('kind', 'IDEA_APPROVAL', 'ideaId', 'idea-t-ok'));
   update public.company_ideas set status = 'APPROVED', approved_by = 'أحمد ناصر الأحمد' where id = 'idea-t-ok';
 
@@ -211,7 +218,7 @@ begin
   insert into public.projects (id, tenant_id, name, request, status, budget, approved_budget, approval_status)
   values (v_id, v_tenant, 'Backed', 'x', 'ACTIVE', 1500, 0, 'PENDING');
   perform pg_temp.record_owner('od-t3-ok', v_tenant, 'أحمد ناصر الأحمد', 'أعتمد 1500', date '2026-12-06', 't', jsonb_build_object('kind', 'PROJECT_BUDGET_APPROVAL', 'projectId', v_id::text, 'amountSAR', 1500));
-  update public.projects set approval_status = 'APPROVED', approved_budget = 1500 where id = v_id;
+  update public.projects set approval_status = 'APPROVED', approved_budget = 1500, approved_by = 'test-owner' where id = v_id;
   select owner_decision_id into v_got from public.projects where id = v_id;
   if v_got is distinct from 'od-t3-ok' then raise exception 'T3: owner_decision_id must hold the backing decision, got %', v_got; end if;
 end

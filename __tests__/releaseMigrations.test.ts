@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error -- plain ESM build script without type declarations
-import { RELEASE_VERIFICATION, assertOwnerSecrets, applyMigrations, assertRollbackOnly, connectionConfig, databaseUrl, databaseUrls, loadChain, loadManifest, releaseGate, stripPsqlMeta, verifyReleaseGates } from "../scripts/release-migrations.mjs";
+import { RELEASE_VERIFICATION, assertOwnerSecrets, applyMigrations, assertRollbackOnly, connectionConfig, diffCounts, runSuites, databaseUrl, databaseUrls, loadChain, loadManifest, releaseGate, stripPsqlMeta, verifyReleaseGates } from "../scripts/release-migrations.mjs";
 // @ts-expect-error -- plain ESM module without type declarations
 import { ReplayLeftChanges } from "../lib/release/migrationReplay.mjs";
 
@@ -214,5 +214,36 @@ describe("owner secrets are checked on their raw values before any database chan
     expect(buildCommand.indexOf("--preflight")).toBeGreaterThanOrEqual(0);
     expect(buildCommand.indexOf("--preflight")).toBeLessThan(buildCommand.indexOf("npm run build"));
     expect(buildCommand.indexOf("npm run build")).toBeLessThan(buildCommand.indexOf("--release"));
+  });
+
+  // C-044 (Hares): the per-table proof is exact, and the runner proves counts from outside the suite.
+  it("the C-044 suite asserts the exact error code per table and that nothing was written", () => {
+    const suite = readFileSync("supabase/tests/c044_approved_requires_approver_regression.sql", "utf8");
+    expect(suite).toContain("APPROVAL_APPROVER_REQUIRED:%");
+    expect(suite).toContain("outcome = 'UNEXPECTED'");
+    expect(suite).toContain("row counts changed while the refused inserts ran");
+    expect(suite).toContain("rule_first");
+    expect(loadManifest().suites).toContain("supabase/tests/c044_approved_requires_approver_regression.sql");
+  });
+
+  it("diffs row counts and fails a counted suite whose counts moved after ROLLBACK", async () => {
+    expect(diffCounts({ a: 1, b: 2 }, { a: 1, b: 2 })).toEqual([]);
+    expect(diffCounts({ a: 1 }, { a: 2, c: 0 })).toEqual(["a: 1 -> 2", "c: undefined -> 0"]);
+    const path = "supabase/tests/c044_approved_requires_approver_regression.sql";
+    const make = (afterCounts: Array<{ table_name: string; n: number }>) => {
+      let counted = 0;
+      return {
+        query: async (sql: string) => {
+          if (sql.includes("orvanta_approver_rule_coverage")) { counted += 1; return { rows: counted === 1 ? [{ table_name: "projects", n: 3 }] : afterCounts }; }
+          return { rows: [] };
+        },
+        on: () => undefined,
+        removeListener: () => undefined,
+      };
+    };
+    const lines: string[] = [];
+    await runSuites(make([{ table_name: "projects", n: 3 }]), [path], (line: string) => lines.push(line));
+    expect(lines.some((line) => line.startsWith("row counts unchanged after ROLLBACK"))).toBe(true);
+    await expect(runSuites(make([{ table_name: "projects", n: 4 }]), [path], () => undefined)).rejects.toThrow(/row counts changed after ROLLBACK: projects: 3 -> 4/);
   });
 });

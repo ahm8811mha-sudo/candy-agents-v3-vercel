@@ -209,15 +209,50 @@ export async function applyMigrations(client, migrations, log, { beforeCommit } 
   return applied;
 }
 
+// A suite that tries writes which must be refused (C-044) is also proved from outside its own transaction:
+// the runner counts the rows of every table it covers before the suite and after its ROLLBACK, logs both,
+// and fails if any count moved. Its NOTICE lines (one per table tried) go to the log as the raw output.
+const COUNT_CHECKED_SUITES = new Set(["supabase/tests/c044_approved_requires_approver_regression.sql"]);
+
+export async function coveredTableCounts(client) {
+  const { rows } = await client.query(
+    "select c.table_name, (xpath('/row/n/text()', query_to_xml(format('select count(*) as n from public.%I', c.table_name), false, true, '')))[1]::text::bigint as n from public.orvanta_approver_rule_coverage() c order by 1"
+  );
+  return Object.fromEntries(rows.map((row) => [row.table_name, Number(row.n)]));
+}
+
+export function diffCounts(before, after) {
+  const names = [...new Set([...Object.keys(before), ...Object.keys(after)])].sort();
+  return names.filter((name) => before[name] !== after[name]).map((name) => `${name}: ${before[name]} -> ${after[name]}`);
+}
+
 export async function runSuites(client, suites, log) {
   for (const path of suites) {
     const sql = read(path);
     assertRollbackOnly(path, sql);
+    const counted = COUNT_CHECKED_SUITES.has(path);
+    const onNotice = (notice) => { if (notice && /^C-044/.test(String(notice.message))) log(`  ${path}: ${notice.message}`); };
+    let before = null;
+    if (counted) {
+      before = await coveredTableCounts(client);
+      log(`row counts before ${path}: ${Object.keys(before).length} tables, ${Object.values(before).reduce((a, b) => a + b, 0)} rows`);
+      log(`row counts before (raw): ${JSON.stringify(before)}`);
+    }
+    client.on?.("notice", onNotice);
     try {
       await client.query(stripPsqlMeta(sql));
     } catch (error) {
       await client.query("rollback").catch(() => {});
       throw new Error(`${path} failed: ${error.message}`);
+    } finally {
+      client.removeListener?.("notice", onNotice);
+    }
+    if (counted) {
+      const after = await coveredTableCounts(client);
+      log(`row counts after ROLLBACK (raw): ${JSON.stringify(after)}`);
+      const moved = diffCounts(before, after);
+      if (moved.length) throw new Error(`${path}: row counts changed after ROLLBACK: ${moved.join("; ")}`);
+      log(`row counts unchanged after ROLLBACK: ${Object.keys(after).length} tables, ${Object.values(after).reduce((a, b) => a + b, 0)} rows (${path})`);
     }
     log(`passed: ${path}`);
   }

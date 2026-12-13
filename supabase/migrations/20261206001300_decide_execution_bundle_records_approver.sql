@@ -17,9 +17,17 @@
 --     defaults to null) and then follows the rules above.
 
 -- The function writes these columns; make sure they exist (000900 added them where the tables existed).
-alter table public.projects add column if not exists approved_by text;
-alter table public.business_actions add column if not exists approved_by text;
-alter table public.projects add column if not exists owner_decision_id text;
+do $$
+begin
+  if to_regclass('public.projects') is not null then
+    alter table public.projects add column if not exists approved_by text;
+    alter table public.projects add column if not exists owner_decision_id text;
+  end if;
+  if to_regclass('public.business_actions') is not null then
+    alter table public.business_actions add column if not exists approved_by text;
+  end if;
+end
+$$;
 
 create or replace function public.orvanta_verified_owner_decision(p_tenant_id text, p_decision_id text, p_approval_id text default null)
 returns text
