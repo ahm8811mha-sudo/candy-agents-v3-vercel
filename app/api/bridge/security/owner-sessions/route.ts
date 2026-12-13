@@ -15,10 +15,10 @@ const DAY_MS = 86_400_000;
  *   ok, generatedAt, since,
  *   summary: { total, new_device, new_ip, flagged, revoked },
  *   policy: { revoked_before: ISO | null },
- *   issuances: [{ id, issued_at, expires_at, sid, ip, ip_hash, user_agent, ua_hash, device_fingerprint,
+ *   issuances: [{ id, issued_at, expires_at, sid, ip_hash, ua_hash, device_fingerprint,
  *                 new_device, new_ip, flagged, revoked_at }]   // newest first
  * }
- * `flagged` = new_device or new_ip. The first issuance ever logged has both flags true.
+ * Hashes only: the raw IP and user-agent are neither stored nor returned. `flagged` = new_device or new_ip. The first issuance ever logged has both flags true.
  */
 export async function GET(req: NextRequest) {
   const access = authorizeBridgeHeaders({
@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
 
   let query = supabase
     .from("owner_session_issuances")
-    .select("id, issued_at, expires_at, sid, ip_address, ip_hash, user_agent, ua_hash, device_fingerprint, new_device, new_ip, revoked_at")
+    .select("id, issued_at, expires_at, sid, ip_hash, ua_hash, device_fingerprint, new_device, new_ip, revoked_at")
     .gte("issued_at", new Date(sinceMs).toISOString())
     .order("issued_at", { ascending: false })
     .limit(limit);
@@ -55,9 +55,7 @@ export async function GET(req: NextRequest) {
     issued_at: row.issued_at,
     expires_at: row.expires_at,
     sid: row.sid,
-    ip: row.ip_address,
     ip_hash: row.ip_hash,
-    user_agent: row.user_agent,
     ua_hash: row.ua_hash,
     device_fingerprint: row.device_fingerprint,
     new_device: row.new_device === true,

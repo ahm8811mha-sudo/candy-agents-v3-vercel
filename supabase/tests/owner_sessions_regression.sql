@@ -40,6 +40,16 @@ begin
   if (select ua_hash from public.owner_session_issuances where sid = 'c044-sid-1') <> encode(sha256(convert_to('UA-1', 'UTF8')), 'hex') then
     raise exception 'ua hash is not sha256 of the user agent';
   end if;
+  -- Hashes only: the raw IP and user-agent are never stored, and the IP hash is sha256 of the address.
+  if exists (select 1 from public.owner_session_issuances where sid like 'c044-sid-%' and (ip_address is not null or user_agent is not null)) then
+    raise exception 'a raw ip or user-agent was stored';
+  end if;
+  if (select ip_hash from public.owner_session_issuances where sid = 'c044-sid-1') <> encode(sha256(convert_to('198.51.100.1', 'UTF8')), 'hex') then
+    raise exception 'ip hash is not sha256 of the address';
+  end if;
+  if exists (select 1 from public.owner_session_issuances where ip_address is not null or user_agent is not null) then
+    raise exception 'a stored raw ip or user-agent remains in the log';
+  end if;
   perform pg_temp.expect_error($q$select public.orvanta_log_owner_cookie_issuance('c044-sid-1', now(), '198.51.100.1', 'UA-1', 'c044-fp-1')$q$, 'duplicate key');
   perform pg_temp.expect_error($q$select public.orvanta_log_owner_cookie_issuance('', now(), 'x', 'x', 'x')$q$, 'OWNER_SESSION_SID_REQUIRED');
 end
@@ -72,7 +82,7 @@ begin
   perform set_config('role', 'service_role', true);
   perform count(*) from public.owner_session_issuances;
   perform public.orvanta_owner_session_status('x');
-  perform pg_temp.expect_error($q$insert into public.owner_session_issuances (sid, expires_at, ip_address, ip_hash, ua_hash, device_fingerprint, new_device, new_ip) values ('c044-direct', now(), 'i', 'h', 'h', 'f', false, false)$q$, 'permission denied');
+  perform pg_temp.expect_error($q$insert into public.owner_session_issuances (sid, expires_at, ip_hash, ua_hash, device_fingerprint, new_device, new_ip) values ('c044-direct', now(), 'h', 'h', 'f', false, false)$q$, 'permission denied');
   perform pg_temp.expect_error($q$update public.owner_session_policy set revoked_before = null$q$, 'permission denied');
   perform pg_temp.expect_error($q$delete from public.owner_session_issuances$q$, 'permission denied');
   perform set_config('role', 'anon', true);

@@ -128,7 +128,7 @@ export async function POST(req: NextRequest) {
   }
 
   const session = await issueOwnerAccessSession();
-  // Every issuance is logged (time, IP, user-agent hash, device fingerprint) and flagged against what was
+  // Every issuance is logged (time, IP hash, user-agent hash, device fingerprint; no raw IP or user-agent) and flagged against what was
   // seen before. With a database configured, no cookie is issued unless it was logged.
   const supabase = getSupabaseAdmin();
   if (supabase) {
