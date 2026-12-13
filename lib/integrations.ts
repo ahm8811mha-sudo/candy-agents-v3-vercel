@@ -151,7 +151,14 @@ export async function triggerNotification(
   channel: IntegrationType,
   message: string,
   recipient?: string
-): Promise<{ sent: boolean; channel: IntegrationType; externalId?: string }> {
+): Promise<{ sent: boolean; channel: IntegrationType; externalId?: string; suppressed?: boolean }> {
+  // Owner order 6/12/2026 (C-044): while the company is frozen, no email or webhook goes to the owner.
+  // The Gmail grant is also revoked (invalid_grant), so every send only produced a dead letter.
+  if (channel === "EMAIL" || channel === "WEBHOOK") {
+    const { intakeStopped } = await import("./company/intakeFreeze");
+    const stop = await intakeStopped("owner_notification");
+    if (stop.stopped) return { sent: false, channel, suppressed: true };
+  }
   const integration = integrationRegistry.find((item) => item.type === channel && item.enabled);
   if (!integration) {
     await logIntegrationEvent(channel, "notification_not_delivered", "FAILED", {

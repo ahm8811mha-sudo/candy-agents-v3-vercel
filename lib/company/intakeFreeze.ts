@@ -17,7 +17,7 @@ import { getTenantId } from "../tenant";
 
 export const INTAKE_FREEZE_KEY = "company.intake_freeze";
 export const OWNER_CLOSE_NOTE = "مغلق بأمر المالك 6/12/2026 — شركة جديدة";
-export type IntakeSource = "analyze" | "daily_idea" | "opportunity_radar";
+export type IntakeSource = "analyze" | "daily_idea" | "opportunity_radar" | "owner_notification";
 export type IntakeFreeze = { frozen: boolean; since?: string | null; note?: string | null; setBy?: string | null; updatedAt?: string | null; unreadable?: boolean };
 
 export async function readIntakeFreeze(tenantId = getTenantId()): Promise<IntakeFreeze> {
@@ -32,7 +32,7 @@ export async function readIntakeFreeze(tenantId = getTenantId()): Promise<Intake
 
 export async function setIntakeFreeze(frozen: boolean, meta: { setBy: string; note?: string }, tenantId = getTenantId()) {
   await setSetting(INTAKE_FREEZE_KEY, {
-    frozen, since: new Date().toISOString().slice(0, 10), covers: ["analyze", "daily_idea", "opportunity_radar"],
+    frozen, since: new Date().toISOString().slice(0, 10), covers: ["analyze", "daily_idea", "opportunity_radar", "owner_notification"],
     note: meta.note || (frozen ? OWNER_CLOSE_NOTE : "رُفع الإيقاف بأمر لاحق"),
   }, { setBy: meta.setBy, note: meta.note || (frozen ? OWNER_CLOSE_NOTE : "lifted") }, tenantId);
   return readIntakeFreeze(tenantId);
