@@ -172,7 +172,8 @@ export async function POST(req: NextRequest) {
     if (target && decision === "APPROVED" && user?.role === "OWNER") {
       if (isCompanyExecutionApproval(target)) {
         if (!ownerAuth && amountSAR > 0) return NextResponse.json({ ok: false, error: "يلزم جلسة رئيس مجلس الإدارة المصادق عليها لتسجيل قرار الميزانية." }, { status: 403 });
-        // A no-spend approval without an authenticated owner session falls back to the signed-in actor's name in the database.
+        // Later release: a no-spend approval also needs the verified owner decision, so it too needs his authenticated session.
+        if (!ownerAuth && target.status !== "APPROVED") return NextResponse.json({ ok: false, code: "OWNER_DECISION_REQUIRED", error: "يلزم جلسة رئيس مجلس الإدارة المصادق عليها لتسجيل قرار الاعتماد." }, { status: 403 });
         if (ownerAuth) {
           const recorded = amountSAR > 0
             ? await recordBudgetOwnerDecision({ kind: "PROJECT_BUDGET_APPROVAL", approvalId: target.id, projectId: String(target.metadata?.entityId || ""), amountSAR, title: target.title, note, sessionName: decidedBy, auth: ownerAuth }, auth.context.tenantId)
@@ -194,6 +195,10 @@ export async function POST(req: NextRequest) {
       // their owners (project #5 stayed frozen for three months otherwise).
       const projectIdForSteps = String(target.metadata?.entityId || "");
       const stepSnapshot = projectIdForSteps ? await snapshotProjectSteps(projectIdForSteps).catch(() => []) : [];
+      // Later release: approving an execution project, with or without money, needs the verified owner decision id.
+      if (decision === "APPROVED" && target.status !== "APPROVED" && !ownerDecisionId) {
+        return NextResponse.json({ ok: false, code: "OWNER_DECISION_REQUIRED", error: "اعتماد مشروع تنفيذ، بصرف أو بلا صرف، يحتاج قرار رئيس مجلس الإدارة المسجّل من جلسته المصادق عليها." }, { status: 403 });
+      }
       const atomic = await decideCompanyExecutionApprovalCritical({
         approval: target,
         decision,
@@ -292,6 +297,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, item: result, execution, stats: approvalStats() });
   } catch (error) {
     const typed = error as Error & { code?: string; decision?: unknown };
+    const refusal = ["OWNER_DECISION_REQUIRED", "OWNER_DECISION_NOT_VERIFIED"].find((code) => String(typed.message || "").includes(code));
+    if (refusal) return NextResponse.json({ ok: false, code: refusal, error: "الاعتماد يحتاج قرار رئيس مجلس الإدارة المسجّل والمتحقق منه لهذا الطلب." }, { status: 409 });
     return NextResponse.json(
       { ok: false, code: typed.code, policy: typed.decision, error: typed.message || "Approval action failed" },
       { status: ["OWNER_ABSENCE_ESCALATION", "STUDY_REQUIRED", "REGULATORY_REVIEW_REQUIRED"].includes(typed.code || "") ? 409 : 500 }

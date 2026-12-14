@@ -210,6 +210,108 @@ begin
      or (select count(*) from public.event_outbox where tenant_id = 'orvanta-execution-test') <> 2 then
     raise exception 'execution approval retry was not idempotent';
   end if;
+  -- Later release: a no-spend execution approval also needs the verified owner decision id.
+  declare
+    v_ns jsonb := replace(replace(replace(replace(replace(replace(replace(v_bundle::text,
+      'orvanta-execution-test', 'orvanta-execution-nospend'),
+      '00000000-0000-4000-8000-0000000002', '00000000-0000-4000-8000-0000000003'),
+      'execution-task-database-regression', 'execution-task-nospend-regression'),
+      'apr-execution-database-regression', 'apr-execution-nospend-regression'),
+      'aud-execution-database-regression', 'aud-execution-nospend-regression'),
+      'evt-execution-database-regression', 'evt-execution-nospend-regression'),
+      'out-execution-database-regression', 'out-execution-nospend-regression')::jsonb;
+    v_at text := '2026-12-13T07:00:00.000Z';
+    v_hash text := repeat('ab', 32);
+    v_owner text := 'أحمد ناصر الأحمد';
+    v_effects jsonb;
+    v_secret text;
+    v_payload text;
+    v_res jsonb;
+  begin
+    v_ns := jsonb_set(v_ns, '{project,budget}', '0'::jsonb);
+    v_ns := jsonb_set(v_ns, '{approval,amount}', '0'::jsonb);
+    v_ns := jsonb_set(v_ns, '{approval,metadata,requestedBudget}', '0'::jsonb);
+    v_ns := jsonb_set(v_ns, '{approval,dedupeKey}', '"company-execution:nospend-regression"'::jsonb);
+    v_ns := jsonb_set(v_ns, '{correlationId}', '"company-execution:test-nospend"'::jsonb);
+    perform public.orvanta_create_execution_bundle(v_ns);
+    if coalesce((select amount from public.company_approvals where id = 'apr-execution-nospend-regression'), 0) <> 0 then
+      raise exception 'the no-spend fixture carries an amount';
+    end if;
+
+    begin
+      perform public.orvanta_decide_execution_bundle('apr-execution-nospend-regression', 'APPROVED', 'database-regression', null, '{}'::jsonb);
+      raise exception 'a no-spend approval with no owner decision was accepted';
+    exception when others then
+      if sqlerrm not like 'OWNER_DECISION_REQUIRED%' then raise; end if;
+    end;
+    begin
+      perform public.orvanta_decide_execution_bundle('apr-execution-nospend-regression', 'APPROVED', 'database-regression', null, '{}'::jsonb, '   ');
+      raise exception 'a no-spend approval with a blank owner decision id was accepted';
+    exception when others then
+      if sqlerrm not like 'OWNER_DECISION_REQUIRED%' then raise; end if;
+    end;
+    begin
+      -- The money decision exists and verifies, but it was made for another approval.
+      perform public.orvanta_decide_execution_bundle('apr-execution-nospend-regression', 'APPROVED', 'database-regression', null, '{}'::jsonb, 'od-execution-regression');
+      raise exception 'a no-spend approval naming another approval''s owner decision was accepted';
+    exception when others then
+      if sqlerrm not like 'OWNER_DECISION_NOT_VERIFIED%' then raise; end if;
+    end;
+    if (select status from public.company_approvals where id = 'apr-execution-nospend-regression') <> 'PENDING'
+       or (select status from public.projects where id = '00000000-0000-4000-8000-000000000302') <> 'PENDING_APPROVAL' then
+      raise exception 'a refused no-spend approval changed the approval or the project';
+    end if;
+    raise notice 'no-spend approval without a verified owner decision: refused (OWNER_DECISION_REQUIRED / OWNER_DECISION_NOT_VERIFIED)';
+
+    -- The owner's verified no-spend decision for this approval (kind PROJECT_APPROVAL, as the site records it).
+    select s.secret into v_secret from orvanta_private.owner_decision_secret s where s.k = 'hmac';
+    v_effects := jsonb_build_object('kind', 'PROJECT_APPROVAL', 'approvalId', 'apr-execution-nospend-regression', 'projectId', '00000000-0000-4000-8000-000000000302', 'amountSAR', 0);
+    v_payload := public.orvanta_owner_decision_payload('od-exec-apr-execution-nospend-regression', 'orvanta-execution-nospend', v_owner, date '2026-12-13',
+      'OWNER_DEVICE', v_hash, 'database-regression/1.0', '203.0.113.9', v_at, 'No-spend approval proof', public.orvanta_owner_decision_amount(v_effects));
+    perform public.orvanta_record_owner_decision('od-exec-apr-execution-nospend-regression', 'orvanta-execution-nospend', v_owner, 'No-spend approval proof', date '2026-12-13',
+      'database-regression', null, v_effects, 'OWNER_DEVICE', v_hash, 'database-regression/1.0', '203.0.113.9', v_at,
+      encode(hmac(v_payload, v_secret, 'sha256'), 'hex'));
+
+    v_res := public.orvanta_decide_execution_bundle('apr-execution-nospend-regression', 'APPROVED', 'database-regression', 'No-spend approval proof',
+      jsonb_build_object('id', 'aud-approval-apr-execution-nospend-regression-approved', 'role', 'OWNER', 'tier', 'T2'), 'od-exec-apr-execution-nospend-regression');
+    if coalesce((v_res ->> 'idempotent')::boolean, true)
+       or (select status from public.company_approvals where id = 'apr-execution-nospend-regression') <> 'APPROVED'
+       or (select decided_by from public.company_approvals where id = 'apr-execution-nospend-regression') is distinct from v_owner
+       or (select approved_by from public.projects where id = '00000000-0000-4000-8000-000000000302') is distinct from v_owner
+       or (select status from public.projects where id = '00000000-0000-4000-8000-000000000302') <> 'ACTIVE' then
+      raise exception 'a no-spend approval with its verified owner decision was not written with the owner as approver';
+    end if;
+    v_res := public.orvanta_decide_execution_bundle('apr-execution-nospend-regression', 'APPROVED', 'database-regression', null, '{}'::jsonb);
+    if not coalesce((v_res ->> 'idempotent')::boolean, false) then
+      raise exception 're-sending a decided no-spend approval was not idempotent';
+    end if;
+    raise notice 'no-spend approval with its verified owner decision: approved, approver = the name on the decision; retry idempotent';
+  end;
+
+  -- A no-spend rejection needs no owner decision.
+  declare
+    v_rj jsonb := replace(replace(replace(replace(replace(replace(replace(v_bundle::text,
+      'orvanta-execution-test', 'orvanta-execution-reject'),
+      '00000000-0000-4000-8000-0000000002', '00000000-0000-4000-8000-0000000004'),
+      'execution-task-database-regression', 'execution-task-reject-regression'),
+      'apr-execution-database-regression', 'apr-execution-reject-regression'),
+      'aud-execution-database-regression', 'aud-execution-reject-regression'),
+      'evt-execution-database-regression', 'evt-execution-reject-regression'),
+      'out-execution-database-regression', 'out-execution-reject-regression')::jsonb;
+    v_res jsonb;
+  begin
+    v_rj := jsonb_set(v_rj, '{project,budget}', '0'::jsonb);
+    v_rj := jsonb_set(v_rj, '{approval,amount}', '0'::jsonb);
+    v_rj := jsonb_set(v_rj, '{approval,metadata,requestedBudget}', '0'::jsonb);
+    v_rj := jsonb_set(v_rj, '{approval,dedupeKey}', '"company-execution:reject-regression"'::jsonb);
+    v_rj := jsonb_set(v_rj, '{correlationId}', '"company-execution:test-reject"'::jsonb);
+    perform public.orvanta_create_execution_bundle(v_rj);
+    v_res := public.orvanta_decide_execution_bundle('apr-execution-reject-regression', 'REJECTED', 'database-regression', 'reject proof', '{}'::jsonb);
+    if (select status from public.company_approvals where id = 'apr-execution-reject-regression') <> 'REJECTED' then
+      raise exception 'a no-spend rejection without an owner decision was refused';
+    end if;
+    raise notice 'no-spend rejection without an owner decision: rejected as before';
+  end;
 end;
 $$;
 
