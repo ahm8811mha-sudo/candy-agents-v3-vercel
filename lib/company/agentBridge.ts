@@ -1,4 +1,8 @@
 import { z } from "zod";
+import { mailReviewsFor, reviewMail } from "./correspondence";
+import { EMPLOYEE_POLICY_DEPARTMENT, policyIdFor } from "./policyDepartments";
+import { effectivePolicy, policySchedule } from "./policySchedule";
+import { getMeetingsStore } from "./meetingsStore";
 import { COMPANY_AGENTS, getAgent } from "./agents";
 import { hydrateApprovals, listApprovals, writeApprovalCritical, type ApprovalItem } from "../approvals";
 import {
@@ -221,6 +225,18 @@ async function summarizedRows(table: string, column: string, agentId: string) {
   }));
 }
 
+async function operativePolicies(agentId:string) {
+  const tenant = getTenantId();
+  const store = getMeetingsStore();
+  return Promise.all(["general",EMPLOYEE_POLICY_DEPARTMENT[agentId]].filter(Boolean).map(async department=>{
+    const id = policyIdFor(tenant,department);
+    const row = await store.getPolicy(tenant,id);
+    if (!row?.approvedVersion) return {department,effective:null};
+    const effective = effectivePolicy(row,await store.listVersions(tenant,id));
+    return {department,effective,schedule:policySchedule(row)};
+  }));
+}
+
 export async function agentWorkspace(agentId: string) {
   if (!isBridgeAgent(agentId)) throw new Error("موظف غير معروف.");
   const agent = getAgent(agentId)!;
@@ -233,6 +249,7 @@ export async function agentWorkspace(agentId: string) {
   ]);
   const teamSteps = TEAM_OVERVIEW_AGENTS.has(agentId) ? await teamStepsOverview().catch(() => []) : undefined;
   return {
+    policies: await operativePolicies(agentId),
     agent: {
       id: agent.id,
       name: agent.name,
@@ -241,6 +258,7 @@ export async function agentWorkspace(agentId: string) {
       authorityLimitSAR: agent.authorityLimitSAR,
       spendApproval: agent.id === "owner" ? "chairman" : "none",
     },
+    mailReviews: await mailReviewsFor(agentId),
     opportunityReviews: await opportunityQueue(agentId),
     commands: commandsForAgent(agentId).map(publicCommandStatus),
     spendQueue: spendQueueForAgent(agentId).map((item) => ({
@@ -274,6 +292,7 @@ export async function agentInbox(agentId: string) {
   if (!isBridgeAgent(agentId)) throw new Error("موظف غير معروف.");
   return {
     agentId,
+    mailReviews: await mailReviewsFor(agentId),
     opportunityReviews: await opportunityQueue(agentId),
     commands: commandsForAgent(agentId).map(publicCommandStatus),
     projectSteps: await stepsForAgent(agentId).catch(() => []),
@@ -350,6 +369,12 @@ function asAdvance(agentId: string, body: z.infer<typeof actionSchema>): SpendAd
 
 export async function postBridgeAction(agentId: string, input: unknown) {
   if (!isBridgeAgent(agentId)) throw new Error("موظف غير معروف.");
+  const mail = z.object({action:z.literal("review_mail"),id:z.string().min(3).max(180), revision:z.number().int().nonnegative(),
+    accepted:z.boolean(),note:z.string().trim().min(10).max(3000)}).safeParse(input);
+  if (mail.success) {
+    const saved = await reviewMail(agentId,mail.data);
+    return {kind:"mail" as const, id:saved.id,revision:saved.revision,status:saved.status};
+  }
   const review = z.object({
     action: z.enum(["idea_regulatory_review","idea_governance_review"]), ideaId: z.string().trim().min(3).max(180),
     status: z.enum(["CLEARED","CLEARED_WITH_CONDITIONS","BLOCKED"]), revision: z.number().int().nonnegative(),

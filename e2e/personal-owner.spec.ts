@@ -21,7 +21,9 @@ test("only the top-level health endpoint is public", async ({ request }) => {
 test("anonymous visitors see the public home, and the trusted owner device unlocks", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("heading", { name: "أورفانتا", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "من الفكرة إلى السوق.", exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByText("مهلة المراجعة الداخلية", {exact:true})).toBeVisible();
+  await expect(page.getByText("48h", {exact:true})).toBeVisible();
   await expect(page.getByRole("link", { name: "الخصوصية" })).toBeVisible();
   await expect(page.locator(".orvanta-workbench-shell")).toHaveCount(0);
 

@@ -8,6 +8,10 @@ import { workStatusLabel } from "@/lib/ui/statusLabels";
 type Box = "INBOX" | "SENT" | "DRAFTS" | "ARCHIVED";
 
 type Message = {
+  revision:number;
+  canSend?:boolean;
+  reviewer?:string;
+  reviews?:Array<{by:string;note:string;accepted:boolean}>;
   id: string;
   reference: string;
   mailbox: Box | string;
@@ -68,6 +72,7 @@ export default function MailCenterApiPanel() {
   const [selectedId, setSelectedId] = useState("");
   const [ready, setReady] = useState<Ready | null>(null);
   const [notice, setNotice] = useState("");
+  const [sending,setSending] = useState(false);
   const [loading, setLoading] = useState(true);
   const [assigning, setAssigning] = useState(false);
   const [toEmail, setToEmail] = useState("");
@@ -113,7 +118,7 @@ export default function MailCenterApiPanel() {
       const normalized = loaded.map((m) => ({ ...m, mailbox: normalizeBox(String(m.mailbox)) }));
       const first = normalized.find((m) => m.mailbox === requested);
       if (!selectedId || !normalized.some((m) => m.id === selectedId)) setSelectedId(first?.id || "");
-    }
+    } else setNotice(json.error || "تعذّرت قراءة البريد.");
     setLoading(false);
   }
 
@@ -139,18 +144,31 @@ export default function MailCenterApiPanel() {
     openBox("INBOX");
   }
 
-  async function save() {
-    const json = await post("save", { toEmail, subject, bodyText, contactType, needsApproval: false });
-    setNotice(json.ok ? "تم حفظ المسودة." : "تعذر الحفظ.");
-    await load();
-    openBox("DRAFTS");
+  async function save(submit=false) {
+    if(sending) return;
+    setSending(true);
+    try {
+      const json = await post(submit ? "submit" : "save", { toEmail, subject, bodyText, contactType });
+      if (!json.ok) { setNotice(json.error || "تعذّر الحفظ."); return; }
+      setNotice(submit ? "رُفعت الرسالة للفحص. لن تخرج قبل اعتمادك." : "حُفظت المسودة.");
+      await load();
+      openBox("DRAFTS");
+      setSelectedId(json.message.id);
+    } catch { setNotice("تعذّر تأكيد الحفظ. راجع المسودات."); }
+    finally {setSending(false);}
   }
 
-  async function send() {
-    const json = await post("send", { toEmail, subject, bodyText, contactType, needsApproval: false });
-    setNotice(json.sent ? "تم الإرسال مباشرة عبر Gmail." : `لم يتم الإرسال: ${json.reason || "سبب غير معروف"}`);
-    await load();
-    openBox(json.sent ? "SENT" : "DRAFTS");
+  async function send(message:Message) {
+    if(sending || !message.canSend || !window.confirm("اعتماد النص المعروض وإرساله الآن إلى " + message.toEmail + "؟")) return;
+    setSending(true);
+    try {
+      const {id,revision,toEmail,subject,bodyText} = message;
+      const json = await post("send", {id,revision,toEmail,subject,bodyText,confirm:true});
+      setNotice(json.sent ? "أكد مزوّد البريد قبول الرسالة." : json.error || json.reason || "راجع حالة الصادر.");
+      await load();
+      openBox(json.sent ? "SENT" : "DRAFTS");
+    } catch {setNotice("تعذّر تأكيد النتيجة. راجع الصادر قبل أي إعادة.");}
+    finally {setSending(false);}
   }
 
   async function archive(id: string) {
@@ -169,7 +187,7 @@ export default function MailCenterApiPanel() {
   }
 
   const list = currentList(box);
-  const selected = normalizedMessages.find((m) => m.id === selectedId) || list[0];
+  const selected = list.find((m) => m.id === selectedId) || list[0];
   const selectedTasks = selected ? messageTasks(selected.id) : [];
   const missing = ready?.missingGmailKeys?.length ? ` · ناقص: ${ready.missingGmailKeys.join(", ")}` : "";
   const active = boxes.find((item) => item.key === box) || boxes[0];
@@ -241,7 +259,13 @@ export default function MailCenterApiPanel() {
                 <b>{selected.reference}</b>
                 <small className={styles.emailMeta}>{selected.fromEmail} → {selected.toEmail}</small>
               </div>
+              <h3>{selected.subject}</h3>
               <pre className={styles.outputPre}>{selected.bodyText}</pre>
+              {selected.reviews?.map(r=><p key={r.by}><b>{employees.find(e=>e.id===r.by)?.label} · {r.accepted?"تمت المراجعة":"أعيدت"}</b> {r.note}</p>)}
+              {selected.reviewer && <p>بانتظار {selected.reviewer==="owner"?"قرار رئيس مجلس الإدارة":employees.find(e=>e.id===selected.reviewer)?.label}</p>}
+              {selected.status==="APPROVED" && <p>اعتُمدت الرسالة ولم يتأكد الإرسال بعد. تحقّق من الصادر قبل أي إجراء.</p>}
+              {selected.canSend && <button className="primary-btn" onClick={()=>void send(selected)} disabled={sending}>اعتماد النص وإرساله إلى {selected.toEmail}</button>}
+              {selected.mailbox==="DRAFTS" && selected.status==="DRAFT" && <button className="secondary-btn" onClick={()=>{setToEmail(selected.toEmail);setSubject(selected.subject);setBodyText(selected.bodyText);setContactType(selected.contactType);setNotice("نُسخت المسودة إلى محرر الصادر. ارفع النسخة الجديدة للمراجعة.");}}>نسخ إلى المحرر</button>}
 
               <div className={styles.delegateBox}>
                 <h3><UserCheck size={17} /> تحويل الرسالة لموظف</h3>
@@ -284,10 +308,11 @@ export default function MailCenterApiPanel() {
         </div>
         <div className={styles.card}>
           <h2>معاينة الصادر</h2>
+          <p>يراجع ماجد وحارس الرسالة، ثم يرفع سلطان مذكرته. بعد ذلك يمكنك اعتماد النص والمستلم من المسودات.</p>
           <pre className={styles.outputPre}>{bodyText}</pre>
           <div className={styles.actionRow}>
-            <button className="primary-btn" onClick={send}><Send size={16} /> إرسال مباشر</button>
-            <button className="secondary-btn" onClick={save}><PenLine size={16} /> حفظ مسودة</button>
+            <button className="primary-btn" onClick={()=>void save(true)} disabled={sending}><Send size={16} /> رفع للمراجعة</button>
+            <button className="secondary-btn" onClick={()=>void save()} disabled={sending}><PenLine size={16} /> حفظ مسودة</button>
           </div>
         </div>
       </section>

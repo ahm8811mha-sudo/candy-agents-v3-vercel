@@ -17,7 +17,7 @@ test("work desk renders the actual fixture counts and fits desktop and phone", a
   } }));
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "مكتبي", exact: true, level: 1 })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "اختصارات المكتب" }).getByRole("link", { name: "لوحة العمليات" })).toHaveAttribute("href", "/office");
+  await expect(page.getByRole("navigation", { name: "اختصارات المكتب" }).getByRole("link", { name: "المكتب الحي" })).toHaveAttribute("href", "/office");
   await expect(page.getByRole("heading", { name: "اختبار قناة توزيع جديدة" })).toBeVisible();
   await expect(page.getByRole("link", { name: "فتح ملف القرار" })).toHaveAttribute("href", "/inbox?decision=fixture-approval");
   await expect(page.getByText("اعتماد عرض المورد للتجربة")).toBeVisible();
@@ -85,5 +85,27 @@ test("policy follow-up distinguishes the approved version from an amendment",asy
   await page.getByText(/2030-04-01/).click();
   await expect(page.getByText("نص نافذ للاختبار")).toBeVisible();
   await expect(page.getByText("نص مقترح للاختبار")).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});
+
+test("mail review submits the exact text for internal review only",async({page})=>{
+  const actions: Record<string,string>[]=[];
+  const fixture={id:"fixture-mail",direction:"OUTBOUND",mailbox:"DRAFTS",status:"PENDING_APPROVAL",reviewer:"majed",
+    toEmail:"fixture@example.invalid",subject:"اختبار المراجعة",bodyText:"نص للتجربة فقط",createdAt:"2026-12-10T00:00:00Z",contactType:"COMPANY"};
+  await page.route("**/api/correspondence",r=>{
+    if(r.request().method()==="POST") {
+      actions.push(r.request().postDataJSON());
+      return r.fulfill({json:{ok:true,message:fixture}});
+    }
+    return r.fulfill({json:{ok:true,messages:actions.length?[fixture]:[],tasks:[],readiness:{database:true,realEmail:true,missingGmailKeys:[]}}});
+  });
+  await page.goto("/correspondence-center");
+  for(const [label,value] of [["المستلم",fixture.toEmail],["الموضوع",fixture.subject],["النص",fixture.bodyText]]) {
+    await page.getByLabel(label,{exact:true}).fill(value);
+  }
+  await page.getByRole("button",{name:"رفع للمراجعة"}).click();
+  await expect(page.getByText(/بانتظار ماجد/)).toBeVisible();
+  await expect(page.getByRole("button",{name:/اعتماد النص وإرساله/})).toHaveCount(0);
+  expect(actions).toEqual([expect.objectContaining({action:"submit",toEmail:fixture.toEmail,bodyText:fixture.bodyText,subject:fixture.subject})]);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });
