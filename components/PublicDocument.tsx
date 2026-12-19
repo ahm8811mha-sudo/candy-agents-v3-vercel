@@ -29,7 +29,7 @@ function PublicFrame({ children }: { children: ReactNode }) {
   return (
     <article className="min-h-screen bg-[#eef3f9] text-slate-900 transition-colors dark:bg-[#070a10] dark:text-slate-100">
       <header className="mx-auto max-w-[1120px] px-6 pt-6">
-        <div className="glass-light dark:vision-pill flex items-center justify-between rounded-full px-5 py-3">
+        <div className="glass-light flex items-center justify-between rounded-full px-5 py-3">
           <Link href="/" className="flex items-center gap-3">
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-950 text-white dark:bg-white dark:text-slate-950">
               <ShiftMark size={20} />
@@ -49,14 +49,10 @@ function PublicFrame({ children }: { children: ReactNode }) {
       </header>
 
       <main className="mx-auto max-w-[920px] px-6 py-12">
-        <div className="glass-light dark:vision-window rounded-[32px] p-8 sm:p-12 space-y-5 [&_h1]:text-3xl [&_h1]:font-extrabold [&_h1]:text-slate-950 dark:[&_h1]:text-white [&_h2]:pt-4 [&_h2]:text-lg [&_h2]:font-bold [&_h2]:text-slate-900 dark:[&_h2]:text-slate-100 [&_p]:text-sm [&_p]:leading-relaxed [&_p]:text-slate-700 dark:[&_p]:text-slate-300 [&_ul]:list-disc [&_ul]:ps-6 [&_ul]:space-y-2 [&_li]:text-sm [&_li]:text-slate-700 dark:[&_li]:text-slate-300">
+        <div className="glass-light rounded-[32px] p-8 sm:p-12 space-y-5 [&_h1]:text-3xl [&_h1]:font-extrabold [&_h1]:text-slate-950 dark:[&_h1]:text-white [&_h2]:pt-4 [&_h2]:text-lg [&_h2]:font-bold [&_h2]:text-slate-900 dark:[&_h2]:text-slate-100 [&_p]:text-sm [&_p]:leading-relaxed [&_p]:text-slate-700 dark:[&_p]:text-slate-300 [&_ul]:list-disc [&_ul]:ps-6 [&_ul]:space-y-2 [&_li]:text-sm [&_li]:text-slate-700 dark:[&_li]:text-slate-300">
           {children}
         </div>
       </main>
-
-      <footer className="mx-auto max-w-[920px] px-6 pb-12">
-        <PublicLinks />
-      </footer>
     </article>
   );
 }
@@ -84,7 +80,7 @@ export function PublicHome() {
 export function PrivacyPolicy() {
   return (
     <PublicFrame>
-      <p className="font-num text-xs font-bold tracking-widest text-blue-600 dark:text-cyan-400">ORVANTA</p>
+      <p className="font-num text-xs font-bold tracking-widest text-blue-600 dark:text-cyan-400">Orvanta</p>
       <h1>الخصوصية</h1>
       <p>أورفانتا نظام تشغيل أعمال داخلي تديره أورفانتا. يُستخدم لحساب صاحب الشركة فقط.</p>
       <h2>ما يتصل بحساب Google</h2>
@@ -95,25 +91,54 @@ export function PrivacyPolicy() {
         <li><span dir="ltr" className="font-num font-semibold">drive.file</span> لكتابة الملفات التي ينشئها النظام في حسابه.</li>
       </ul>
       <h2>ما لا نفعله</h2>
-      <p>لا نبيع البيانات ولا نشاركها مع أي طرف ثالث ولا نستخدمها للإعلانات. يلتزم استخدام بيانات Google بسياسة بيانات مستخدمي خدمات Google API بما في ذلك متطلبات الاستخدام المحدود.</p>
-      <h2>الإيقاف أو الحذف</h2>
-      <p>يمكن إلغاء الربط في أي وقت من إعدادات أمان حساب Google، أو التواصل معنا على <a href={"mailto:" + CONTACT} dir="ltr" className="font-num underline">{CONTACT}</a>.</p>
+      <p>لا نبيع بيانات الشركة، ولا نشاركها مع طرف آخر. لا نستخدم هذه الصلاحيات للإعلان أو لبناء ملف عن أشخاص خارج عمل الشركة.</p>
+      <p>
+        للاستفسار: <a href={"mailto:" + CONTACT} dir="ltr" className="font-num underline">{CONTACT}</a>
+      </p>
+      <PublicLinks />
+
+      <section className="mt-8 border-t border-slate-200/80 pt-6 dark:border-white/10" lang="en" dir="ltr">
+        <h2>Privacy</h2>
+        <p>Orvanta is an internal business operating system operated by Orvanta. It runs for the company owner.</p>
+        <p>The owner connects a Google account. Orvanta requests only these scopes, and only to act on that owner’s behalf:</p>
+        <ul>
+          <li><span>gmail.compose</span> to draft email in the owner’s mailbox. A message is sent only after the owner approves that send inside Orvanta.</li>
+          <li><span>spreadsheets</span> to write spreadsheets in the owner’s account.</li>
+          <li><span>drive.file</span> to write files the system creates in the owner’s account.</li>
+        </ul>
+        <p>Company data is not sold and not shared with anyone else. These scopes are not used for advertising or for profiling people outside the company’s work.</p>
+        <p>
+          Contact: <a href={"mailto:" + CONTACT} className="underline">{CONTACT}</a>
+        </p>
+      </section>
     </PublicFrame>
   );
 }
 
-export function TermsOfService() {
+export function TermsOfUse() {
   return (
     <PublicFrame>
-      <p className="font-num text-xs font-bold tracking-widest text-blue-600 dark:text-cyan-400">ORVANTA</p>
+      <p className="font-num text-xs font-bold tracking-widest text-blue-600 dark:text-cyan-400">Orvanta</p>
       <h1>الشروط</h1>
-      <p>أورفانتا نظام تشغيل أعمال داخلي خاص بشركة أورفانتا ومالكها، وليس خدمة عامة مفتوحة للتسجيل.</p>
-      <h2>الاستخدام المصرّح به</h2>
-      <p>يقتصر الدخول إلى مساحة العمل الداخلية على صاحب الشركة وممثليه المعتمدين عبر رمز الوصول الخاص. تُوثَّق جميع القرارات وطلبات الصرف داخل السجل التشغيلي.</p>
-      <h2>التواصل</h2>
-      <p>للاستفسارات المتعلقة بالشروط أو الخصوصية: <a href={"mailto:" + CONTACT} dir="ltr" className="font-num underline">{CONTACT}</a>.</p>
+      <p>أورفانتا نظام تشغيل أعمال داخلي تديره أورفانتا. استخدام المكتب الخاص مقصور على صاحب الشركة، والدخول إليه يبقى مقيداً.</p>
+      <p>
+        بيانات حساب Google تُستخدم فقط كما هو موضح في سياسة الخصوصية، بالصلاحيات <span dir="ltr" className="font-num font-semibold">gmail.compose</span> و<span dir="ltr" className="font-num font-semibold">spreadsheets</span> و<span dir="ltr" className="font-num font-semibold">drive.file</span>: مسودات البريد، وجداول البيانات، والملفات، نيابة عن صاحب الشركة.
+      </p>
+      <p>لا تُباع بيانات الشركة ولا تُشارك مع طرف آخر.</p>
+      <p>
+        للاستفسار: <a href={"mailto:" + CONTACT} dir="ltr" className="font-num underline">{CONTACT}</a>
+      </p>
+      <PublicLinks />
+
+      <section className="mt-8 border-t border-slate-200/80 pt-6 dark:border-white/10" lang="en" dir="ltr">
+        <h2>Terms</h2>
+        <p>Orvanta is an internal business operating system operated by Orvanta. The private office is for the company owner, and access to it stays restricted.</p>
+        <p>Google account data is used only as the privacy policy describes, through the gmail.compose, spreadsheets, and drive.file scopes: email drafts, spreadsheets, and files, on the company owner’s behalf.</p>
+        <p>Company data is not sold and not shared with anyone else.</p>
+        <p>
+          Contact: <a href={"mailto:" + CONTACT} className="underline">{CONTACT}</a>
+        </p>
+      </section>
     </PublicFrame>
   );
 }
-
-export const TermsOfUse = TermsOfService;
