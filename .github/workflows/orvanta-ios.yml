@@ -1,0 +1,39 @@
+name: Orvanta iPhone
+on:
+  pull_request:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/orvanta-ios.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 16
+    defaults:
+      run:
+        working-directory: ios/CandyAgents
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build iPhone simulator and verify app launch
+        run: |
+          set -euo pipefail
+          xcodebuild -project CandyAgents.xcodeproj -scheme CandyAgents -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build build
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for group in json.load(sys.stdin)["devices"].values() for d in group if "iPhone" in d["name"]))')
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" build/Build/Products/Debug-iphonesimulator/CandyAgents.app
+          xcrun simctl launch "$device" com.orvanta.company.office
+          sleep 6
+          xcrun simctl io "$device" screenshot office.png
+          xcrun simctl terminate "$device" com.orvanta.company.office
+      - name: Compile the device target without credentials
+        run: xcodebuild -project CandyAgents.xcodeproj -scheme CandyAgents -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Orvanta-iPhone-launch
+          path: ios/CandyAgents/office.png
+          retention-days: 7
