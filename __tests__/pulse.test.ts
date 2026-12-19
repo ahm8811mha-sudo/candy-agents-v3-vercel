@@ -1,7 +1,8 @@
+import { reviewedIdea } from "./fixtures/reviewedIdea";
 import { completeStudy } from "./fixtures/idea-study";
 import { describe, it, expect, beforeEach } from "vitest";
 import { getCompanyPulse } from "../lib/company/pulse";
-import { submitIdea, _clearIdeas } from "../lib/company/ideas";
+import { _clearIdeas } from "../lib/company/ideas";
 import { listApprovals, decideApproval, _clearApprovals } from "../lib/approvals";
 import { readySpendForDecision } from "./fixtures/readySpend";
 import { _clearDecisions, recordDecision } from "../lib/decisions";
@@ -14,7 +15,7 @@ describe("company pulse", () => {
   });
 
   it("derives events from a submitted idea (proposer + 3 studies + summary + gate)", () => {
-    submitIdea({ study: completeStudy, title: "فكرة نبض", hypothesis: "ف", budgetSAR: 10_000, horizonDays: 30 });
+    reviewedIdea({ study: completeStudy, title: "فكرة نبض", hypothesis: "ف", budgetSAR: 10_000, horizonDays: 30 });
     const pulse = getCompanyPulse();
     const kinds = pulse.events.map((e) => e.kind);
     expect(kinds).toEqual(expect.arrayContaining(["IDEA", "STUDY", "SUMMARY", "GATE"]));
@@ -22,7 +23,7 @@ describe("company pulse", () => {
   });
 
   it("marks the studying agents as WORKING right after activity", () => {
-    submitIdea({ study: completeStudy, title: "فكرة نشاط", hypothesis: "ف", budgetSAR: 8_000, horizonDays: 21 });
+    reviewedIdea({ study: completeStudy, title: "فكرة نشاط", hypothesis: "ف", budgetSAR: 8_000, horizonDays: 21 });
     const pulse = getCompanyPulse();
     const cfo = pulse.agents.find((a) => a.id === "abdulrahman")!;
     const sultan = pulse.agents.find((a) => a.id === "sultan")!;
@@ -39,7 +40,7 @@ describe("company pulse", () => {
   });
 
   it("owner sign-offs appear as SIGNOFF events", () => {
-    submitIdea({ study: completeStudy, title: "فكرة توقيع", hypothesis: "ف", budgetSAR: 40_000, horizonDays: 30 });
+    reviewedIdea({ study: completeStudy, title: "فكرة توقيع", hypothesis: "ف", budgetSAR: 40_000, horizonDays: 30 });
     const approval = listApprovals()[0];
     readySpendForDecision(approval.id);
     decideApproval(approval.id, "APPROVED", "المالك");
@@ -60,7 +61,7 @@ describe("company pulse", () => {
   });
 
   it("events are sorted newest first", () => {
-    submitIdea({ study: completeStudy, title: "أ", hypothesis: "ف", budgetSAR: 5_000, horizonDays: 14 });
+    reviewedIdea({ study: completeStudy, title: "أ", hypothesis: "ف", budgetSAR: 5_000, horizonDays: 14 });
     const pulse = getCompanyPulse();
     for (let i = 1; i < pulse.events.length; i++) {
       expect(pulse.events[i - 1].createdAt >= pulse.events[i].createdAt).toBe(true);

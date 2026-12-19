@@ -321,6 +321,11 @@ export async function createCampaignFromRadar() {
     throw new Error("No radar opportunity is available. Run the opportunity radar first.");
   }
 
+  const { getIdeaCritical } = await import("./company/ideas");
+  const { radarStudyReady } = await import("./company/opportunityPolicy");
+  if (!opportunity.studyIdeaId || !radarStudyReady(await getIdeaCritical(opportunity.studyIdeaId), opportunity.title)) {
+    throw new Error("لا تبدأ حملة الرادار قبل اعتماد دراسة الفرصة وفحصها.");
+  }
   return createMarketingCampaign({
     productName: opportunity.title,
     targetAudience:

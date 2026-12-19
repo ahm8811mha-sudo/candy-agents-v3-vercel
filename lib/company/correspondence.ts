@@ -1,4 +1,8 @@
-import { fetchRows, getSupabaseAdmin, hasSupabaseEnv, persist } from "@/lib/supabase";
+import { getTenantId } from "../tenant";
+import { isChairmanSession } from "./meetingsBridge";
+import type { AuthUser } from "../auth";
+import { z } from "zod";
+import { getSupabaseAdmin } from "@/lib/supabase";
 import { gmailReadiness, hasGmailEnv, listGmailInbox, sendGmailMessage } from "./gmailProvider";
 
 export type CorrespondenceDirection = "INBOUND" | "OUTBOUND";
@@ -8,7 +12,10 @@ export type CorrespondenceContactType = "GOVERNMENT" | "COMPANY" | "INDIVIDUAL";
 export type CorrespondencePriority = "NORMAL" | "IMPORTANT" | "URGENT";
 export type CorrespondenceProvider = "RESEND" | "GMAIL" | "SMTP" | "MANUAL";
 
+export type MailReview = { by:string; note:string; at:string; accepted:boolean };
 export type CorrespondenceMessage = {
+  revision?: number;
+  reviews?: MailReview[];
   id: string;
   reference: string;
   direction: CorrespondenceDirection;
@@ -92,7 +99,9 @@ function fromDb(row: Record<string, unknown>): CorrespondenceMessage {
     provider: row.provider ? String(row.provider) as CorrespondenceProvider : undefined,
     providerMessageId: row.provider_message_id ? String(row.provider_message_id) : undefined,
     threadId: row.thread_id ? String(row.thread_id) : undefined,
-    needsApproval: false,
+    needsApproval: row.needs_approval === true,
+    revision: Number(row.revision || 0),
+    reviews: Array.isArray(row.reviews) ? row.reviews : [],
     approvedBy: row.approved_by ? String(row.approved_by) : undefined,
     createdAt: String(row.created_at || nowIso()),
     sentAt: row.sent_at ? String(row.sent_at) : undefined,
@@ -122,7 +131,10 @@ function toDb(message: CorrespondenceMessage): Record<string, unknown> {
     provider: message.provider || "MANUAL",
     provider_message_id: message.providerMessageId || null,
     thread_id: message.threadId || null,
-    needs_approval: false,
+    needs_approval: message.needsApproval,
+    tenant_id: getTenantId(),
+    revision: message.revision || 0,
+    reviews: message.reviews || [],
     approved_by: message.approvedBy || null,
     created_at: message.createdAt,
     sent_at: message.sentAt || null,
@@ -131,48 +143,45 @@ function toDb(message: CorrespondenceMessage): Record<string, unknown> {
   };
 }
 
-const memoryMessages: CorrespondenceMessage[] = [
-  {
-    id: "demo-in-001",
-    reference: "ORV-COR-DEMO-001",
-    direction: "INBOUND",
-    mailbox: "INBOX",
-    fromEmail: "official@example.gov.sa",
-    fromName: "جهة رسمية",
-    toEmail: "orvantacompany@gmail.com",
-    subject: "إفادة بخصوص طلب سابق",
-    bodyText: "وردت إفادة رسمية وتحتاج مراجعة قبل الرد.",
-    status: "RECEIVED",
-    priority: "IMPORTANT",
-    contactType: "GOVERNMENT",
-    provider: "MANUAL",
-    needsApproval: false,
-    createdAt: nowIso(),
-    receivedAt: nowIso(),
-  },
-];
-
-function upsertMemory(message: CorrespondenceMessage) {
-  const existing = memoryMessages.findIndex((item) => item.id === message.id || (item.providerMessageId && item.providerMessageId === message.providerMessageId));
-  if (existing >= 0) memoryMessages[existing] = message;
-  else memoryMessages.unshift(message);
+const memoryMessages = new Map<string,CorrespondenceMessage>();
+function mailDb() {
+  const db = getSupabaseAdmin();
+  if (!db && process.env.NODE_ENV === "production") throw new Error("تعذّر الوصول إلى سجل البريد.");
+  return db;
 }
 
 export async function listCorrespondence(): Promise<CorrespondenceMessage[]> {
-  const rows = hasSupabaseEnv() ? await fetchRows("correspondence_messages", { orderBy: "created_at", limit: 200 }) : [];
-  const dbMessages = rows.map(fromDb);
-  const merged = new Map<string, CorrespondenceMessage>();
-  for (const item of [...memoryMessages, ...dbMessages]) {
-    merged.set(item.providerMessageId || item.id, item);
-  }
-  return Array.from(merged.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const db = mailDb();
+  if (!db) return Array.from(memoryMessages.values()).reverse();
+  const {data,error} = await db.from("correspondence_messages").select("*").eq("tenant_id",getTenantId()).order("created_at",{ascending:false}).limit(200);
+  if (error) throw new Error("تعذّرت قراءة سجل المراسلات.");
+  return (data || []).map(fromDb);
 }
 
-export async function saveCorrespondence(message: CorrespondenceMessage) {
-  const normalized: CorrespondenceMessage = { ...message, mailbox: normalizeMailbox(message.mailbox), needsApproval: false };
-  upsertMemory(normalized);
-  if (hasSupabaseEnv()) persist("correspondence_messages", toDb(normalized));
-  return normalized;
+async function readMail(id:string) {
+  const db = mailDb();
+  if (!db) return memoryMessages.get(id) || null;
+  const {data,error} = await db.from("correspondence_messages").select("*").eq("tenant_id",getTenantId()).eq("id",id).maybeSingle();
+  if (error) throw new Error("تعذّرت قراءة الرسالة.");
+  return data ? fromDb(data) : null;
+}
+
+// A revision can be consumed once, including the claim before contacting a provider.
+async function saveCorrespondence(message: CorrespondenceMessage, expected?: number) {
+  const db = mailDb();
+  const next = { ...message, revision: expected === undefined ? 0 : expected + 1 };
+  const conflict = "تغيّرت الرسالة أو تعذّر تأكيد حفظها. راجع حالة البريد قبل أي محاولة أخرى.";
+  if (!db) {
+    if (memoryMessages.get(next.id)?.revision !== expected) throw new Error(conflict);
+    memoryMessages.set(next.id,next);
+    return next;
+  }
+  const table = db.from("correspondence_messages");
+  const query = expected === undefined ? table.insert(toDb(next)) :
+    table.update(toDb(next)).eq("tenant_id",getTenantId()).eq("id",next.id).eq("revision",expected);
+  const {data,error} = await query.select("*").single();
+  if (error || !data) throw new Error(conflict);
+  return fromDb(data);
 }
 
 export async function createDraft(input: DraftInput) {
@@ -182,15 +191,15 @@ export async function createDraft(input: DraftInput) {
     direction: "OUTBOUND",
     mailbox: "DRAFTS",
     fromEmail: senderEmail(),
-    toEmail: input.toEmail || "recipient@example.com",
+    toEmail: input.toEmail?.trim() || "",
     toName: input.toName,
     subject: input.subject || "مسودة مخاطبة",
     bodyText: input.bodyText || "",
-    status: "DRAFT",
+    status: input.needsApproval ? "PENDING_APPROVAL" : "DRAFT",
     priority: input.priority || "NORMAL",
     contactType: input.contactType || "COMPANY",
     provider: "MANUAL",
-    needsApproval: false,
+    needsApproval: true,
     createdAt: nowIso(),
   });
 }
@@ -216,43 +225,55 @@ export async function createInbound(input: DraftInput & { fromEmail?: string; fr
   });
 }
 
-export async function approveCorrespondence(id: string, approvedBy = "Owner") {
-  const all = await listCorrespondence();
-  const message = all.find((item) => item.id === id);
-  if (!message) return null;
-  message.status = "APPROVED";
-  message.approvedBy = approvedBy;
-  message.needsApproval = false;
-  await saveCorrespondence(message);
-  return message;
+const mailSequence = ["majed","hares","sultan","owner"];
+export function pendingMailReviewer(message:CorrespondenceMessage) {
+  if (message.direction !== "OUTBOUND" || message.status !== "PENDING_APPROVAL" || message.mailbox !== "DRAFTS") return null;
+  const reviews = message.reviews || [];
+  if (!reviews.every((r,i) => r.accepted && r.by === mailSequence[i] && r.note.trim().length >= 10)) return null;
+  return mailSequence[reviews.length] || null;
+}
+
+export async function mailReviewsFor(agentId:string) {
+  if (!mailSequence.slice(0,3).includes(agentId) || !getSupabaseAdmin()) return [];
+  const {data,error} = await getSupabaseAdmin()!.from("correspondence_messages").select("*").eq("tenant_id",getTenantId())
+    .eq("status","PENDING_APPROVAL").order("created_at",{ascending:true});
+  if (error?.code === "PGRST205" || error?.code === "42P01") return []; // Preview before the release migration.
+  if (error) throw new Error("تعذّرت قراءة المراسلات المعلقة.");
+  return (data || []).map(fromDb).filter(m=>pendingMailReviewer(m)===agentId)
+    .map(({id,revision,toEmail,subject,bodyText,reviews})=>({id,revision,toEmail,subject,bodyText,reviews,action:"review_mail"}));
+}
+
+export async function reviewMail(agent:string, input:{id:string; revision:number; accepted:boolean; note:string}) {
+  const message = await readMail(input.id);
+  if (!message || message.revision !== input.revision || pendingMailReviewer(message)!==agent || agent==="owner") throw new Error("المراسلة ليست في دورك أو تغيّرت نسختها.");
+  const note = input.note.trim();
+  if (note.length<10 || note.length>3000) throw new Error("يلزم توثيق نتيجة المراجعة أو مذكرة التوصية.");
+  const reviews = [...(message.reviews || []),{by:agent,accepted:input.accepted,note,at:nowIso()}];
+  return saveCorrespondence({...message, reviews, status:input.accepted ? "PENDING_APPROVAL" : "DRAFT"},input.revision);
 }
 
 export async function archiveCorrespondence(id: string) {
-  const all = await listCorrespondence();
-  const message = all.find((item) => item.id === id);
-  if (!message) return null;
-  message.mailbox = "ARCHIVED";
-  message.status = "ARCHIVED";
-  message.archivedAt = nowIso();
-  await saveCorrespondence(message);
-  return message;
+  const message = await readMail(id);
+  if (!message || message.status==="APPROVED") return null;
+  return saveCorrespondence({...message, mailbox:"ARCHIVED",status:"ARCHIVED",archivedAt:nowIso()},message.revision);
 }
 
-export async function sendCorrespondence(input: DraftInput & { id?: string; approvedBy?: string }) {
-  const all = await listCorrespondence();
-  const existing = input.id ? all.find((item) => item.id === input.id) : null;
-  const base = existing || await createDraft({ ...input, needsApproval: false });
-  base.needsApproval = false;
-  base.status = "DRAFT";
-  const providerResult = await sendViaProvider(base);
-  base.mailbox = "SENT";
-  base.direction = "OUTBOUND";
-  base.status = providerResult.ok ? "SENT" : "FAILED";
-  base.provider = providerResult.provider;
-  base.providerMessageId = providerResult.messageId;
-  base.sentAt = nowIso();
-  await saveCorrespondence(base);
-  return { message: base, sent: providerResult.ok, reason: providerResult.reason };
+type MailDecision = DraftInput & { id?:string; revision?:number };
+export async function sendCorrespondence(input: MailDecision, actor?: Pick<AuthUser,"name"|"role"|"authMethod">) {
+  if (!actor || !isChairmanSession(actor) || !actor.name?.trim() || !input.id) throw new Error("يتطلب الإرسال اعتماد رئيس مجلس الإدارة داخل الموقع.");
+  const message = await readMail(input.id);
+  if (!message || pendingMailReviewer(message)!=="owner" || input.revision!==message.revision ||
+      input.subject!==message.subject || input.bodyText!==message.bodyText || input.toEmail!==message.toEmail ||
+      message.fromEmail!==senderEmail() || !z.email().safeParse(message.toEmail).success ||
+      /[\r\n]/.test(message.subject) || !message.bodyText.trim()) throw new Error("تأكد من مطابقة النص والمستلم واكتمال مراجعة ماجد وحارس ومذكرة سلطان.");
+  if (!getSupabaseAdmin() && process.env.NODE_ENV !== "test") throw new Error("الإرسال يتطلب سجلاً دائماً.");
+  const claim = await saveCorrespondence({...message, status:"APPROVED", approvedBy:actor.name, needsApproval:false},input.revision);
+  // An ambiguous transport error leaves the claim locked for reconciliation, never an automatic resend.
+  const result = await sendViaProvider(claim);
+  const sent = Boolean(result.ok && result.messageId);
+  const saved = await saveCorrespondence({...claim, status:sent?"SENT":"FAILED", mailbox:sent?"SENT":"DRAFTS",
+    provider:result.provider,providerMessageId:sent?result.messageId:undefined,sentAt:sent?nowIso():undefined},claim.revision);
+  return {message:saved,sent,reason:sent?"SENT":"لم يؤكد مزوّد البريد التسليم. تحقّق من الصادر قبل أي إعادة."};
 }
 
 export async function syncGmailInbox() {
@@ -304,7 +325,7 @@ async function sendViaProvider(message: CorrespondenceMessage): Promise<{ ok: bo
 
 async function sendViaResend(message: CorrespondenceMessage): Promise<{ ok: boolean; provider: "RESEND" | "MANUAL"; messageId?: string; reason: string }> {
   const apiKey = process.env.RESEND_API_KEY;
-  const from = process.env.CORRESPONDENCE_FROM_EMAIL || message.fromEmail;
+  const from = message.fromEmail;
   if (!apiKey || !from || from.endsWith(".local")) return { ok: false, provider: "MANUAL", reason: "EMAIL_PROVIDER_NOT_CONFIGURED" };
   try {
     const response = await fetch("https://api.resend.com/emails", {

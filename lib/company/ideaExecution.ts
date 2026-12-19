@@ -5,7 +5,7 @@ import { getSupabaseAdmin } from "../supabase";
 import { normalizeActionInitialStatus } from "./actionQueue";
 import { createExecutionBundle } from "./executionRepository";
 import { classifyExecutionKind } from "./executionHonesty";
-import { getIdeaCritical, markIdeaExecuted } from "./ideas";
+import { getIdeaCritical, markIdeaExecuted, regulatoryReviewCleared } from "./ideas";
 import { getTenantId } from "../tenant";
 import { rememberDurableApprovalRow } from "../approvals";
 
@@ -114,6 +114,9 @@ export async function executeApprovedIdea(
 
   if (idea.status !== "APPROVED") return { ok: false, ideaId, mode: "durable", saved: false, counts: { tasks: 0, kpis: 0, actions: 0 }, reason: "يلزم اعتماد الفكرة أولاً." };
 
+  if (!idea.executedProjectId && !regulatoryReviewCleared(idea)) {
+    return { ok:false, ideaId, mode:"durable", saved:false, counts:{ tasks:0, kpis:0, actions:0 }, reason:"لا يبدأ التنفيذ دون فحص الفرصة وتوثيق معيار الإيقاف." };
+  }
   const request = `تنفيذ الفكرة المعتمدة: ${idea.title}. الفرضية: ${idea.hypothesis}. الميزانية المعتمدة: ${idea.budgetSAR} ريال. الأفق الزمني: ${idea.horizonDays} يوم.`;
   const financials = await calculateFinancials();
   const baseIntelligence = evaluateBusiness(request, financials);
@@ -148,7 +151,9 @@ export async function executeApprovedIdea(
         assumptions: intelligence.assumptions,
         evidence: intelligence.evidence,
       },
-      nextReviewAt: new Date(Date.now() + Math.max(idea.horizonDays, 14) * 86_400_000).toISOString(),
+      nextReviewAt: idea.aggregate?.assessment?.input.reviewDate
+        ? new Date(idea.aggregate.assessment.input.reviewDate + "T09:00:00+03:00").toISOString()
+        : new Date(Date.now() + Math.max(idea.horizonDays, 14) * 86_400_000).toISOString(),
     },
     // Money-bearing steps start WAITING_FUNDING: the CFO sees a BUDGET item
     // in the decision center stating the amount, and the step only becomes

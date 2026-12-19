@@ -8,6 +8,7 @@ import {
 } from "@/lib/employee-runtime/runtime";
 import type { ApprovalTier } from "@/lib/company/governance";
 import type { UserRole } from "@/lib/auth";
+import { isChairmanSession } from "@/lib/company/meetingsBridge";
 import { isOwnerReadySpend, parseSpendChain } from "@/lib/company/spendChain";
 import type { WorkOrder } from "@/lib/employee-runtime/types";
 
@@ -88,8 +89,8 @@ export async function POST(req: NextRequest) {
       const commitment = spendCommitment(current);
       if (commitment > 0) {
         const chain = parseSpendChain(current.context.spendChain, commitment, current.title);
-        const chairman = auth.context.actor.role === "OWNER" || auth.context.actor.role === "ADMIN";
-        if (!chairman || !isOwnerReadySpend(chain)) {
+        const chairman = isChairmanSession(auth.context.actor);
+        if (!chairman || chain?.amountSAR !== commitment || !isOwnerReadySpend(chain)) {
           return NextResponse.json(
             {
               ok: false,

@@ -346,8 +346,8 @@ export default function PublicSite() {
                       <span className="font-num font-bold text-white">{ar ? "6 غرف عمل" : "6 Rooms"}</span>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="text-slate-400">{ar ? "السياسات المعتمدة" : "Approved Policies"}</span>
-                      <span className="font-num font-bold text-emerald-300">13 / 13</span>
+                      <span className="text-slate-400">{ar ? "مجالات السياسات" : "Policy areas"}</span>
+                      <span className="font-num font-bold text-emerald-300">13</span>
                     </div>
                   </div>
 
@@ -369,9 +369,9 @@ export default function PublicSite() {
               {[
                 { val: "4", label: ar ? "أنشطة تجارية متكاملة" : "Integrated lines", accent: false },
                 { val: "6", label: ar ? "أقسام تشغيلية مستقلة" : "Operational rooms", accent: false },
-                { val: "13", label: ar ? "سياسة حوكمة معتمدة" : "Approved policies", accent: true },
+                { val: "13", label: ar ? "مجالًا للحوكمة" : "Policy areas", accent: true },
                 { val: "5", label: ar ? "محطات لسلسلة الاعتماد" : "Approval chain stages", accent: false },
-                { val: "100%", label: ar ? "توثيق كامل للقرارات" : "Documented decisions", accent: true },
+                { val: "48h", label: ar ? "مهلة المراجعة الداخلية" : "Internal review window", accent: true },
               ].map((m) => (
                 <div key={m.label} className="flex flex-col">
                   <div

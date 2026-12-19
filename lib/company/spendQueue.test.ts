@@ -26,8 +26,8 @@ describe("the dispatcher's spend queue", () => {
     const a = items.find((i) => i.id === "a")!;
     expect(a).toMatchObject({ holder: "sultan", holderName: "سلطان", stuck: true, ageHours: 96, stageAgeHours: 96, overdueHours: 48, projectId: "proj-1", actionPath: "/api/bridge/agents/sultan/actions", fileHref: "/spend/a" });
     expect(items.find((i) => i.id === "b")).toMatchObject({ holder: "owner", stuck: false, actionPath: null });
-    expect(items.find((i) => i.id === "c")).toMatchObject({ holder: "owner", stuck: true, overdueHours: 25 });
-    expect(items.slice(0, 2).every((i) => i.stuck)).toBe(true);
+    expect(items.find((i) => i.id === "c")).toMatchObject({ holder: "owner", stuck: false, overdueHours: 0, slaHours: null });
+    expect(items.filter(i => i.stuck).map(i => i.id)).toEqual(["a"]);
   });
 
   it("is in the Chairman digest as spendQueue and stuckSpend", () => {

@@ -1,9 +1,10 @@
+import { effectivePolicy } from "@/lib/company/policySchedule";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireCompanyContext } from "@/lib/company-os/context";
 import { getMeetingsStore } from "@/lib/company/meetingsStore";
 import { employeeName, RuleError } from "@/lib/company/meetings";
-import { decidePolicyAsChairman } from "@/lib/company/policies";
+import { decidePolicyAsChairman, policyReviews } from "@/lib/company/policies";
 import { isChairmanSession } from "@/lib/company/meetingsBridge";
 
 export const dynamic = "force-dynamic";
@@ -18,8 +19,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const policy = await store.getPolicy(auth.context.tenantId, decodeURIComponent(id));
     if (!policy) return NextResponse.json({ ok: false, error: "السياسة غير موجودة." }, { status: 404 });
     const [versions, meeting] = await Promise.all([store.listVersions(auth.context.tenantId, policy.id), policy.meetingId ? store.getMeeting(auth.context.tenantId, policy.meetingId) : null]);
+    const checks = policyReviews(policy);
     return NextResponse.json({
-      ok: true, policy, versions: versions.map((v) => ({ ...v, authorName: employeeName(v.author) })), authorName: employeeName(policy.author),
+      nextReviewerName: checks.next ? employeeName(checks.next) : null,
+      checks: (policy.reviewTrail || []).map(r=>({...r,name:employeeName(r.by)})),
+      ok: true, policy, effective: effectivePolicy(policy,versions), versions: versions.map((v) => ({ ...v, authorName: employeeName(v.author) })), authorName: employeeName(policy.author),
       reviewedByName: policy.reviewedBy ? employeeName(policy.reviewedBy) : null,
       meeting: meeting ? { id: meeting.id, title: meeting.title, meetingDate: meeting.meetingDate } : null,
       awaitingChairman: policy.status === "REVIEWED" && Boolean(policy.submittedAt),

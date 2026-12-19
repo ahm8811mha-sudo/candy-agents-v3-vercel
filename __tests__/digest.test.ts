@@ -1,7 +1,8 @@
+import { reviewedIdea } from "./fixtures/reviewedIdea";
 import { completeStudy } from "./fixtures/idea-study";
 import { describe, it, expect, beforeEach } from "vitest";
 import { composeDigest, dispatchDigest } from "../lib/company/digest";
-import { submitIdea, _clearIdeas } from "../lib/company/ideas";
+import { _clearIdeas } from "../lib/company/ideas";
 import { _clearApprovals } from "../lib/approvals";
 
 describe("daily digest (F5)", () => {
@@ -11,7 +12,7 @@ describe("daily digest (F5)", () => {
   });
 
   it("composes an Arabic brief with the key numbers", () => {
-    submitIdea({ study: completeStudy, title: "فكرة تجريبية للملخص", hypothesis: "ف", budgetSAR: 30_000, horizonDays: 30 });
+    reviewedIdea({ study: completeStudy, title: "فكرة تجريبية للملخص", hypothesis: "ف", budgetSAR: 30_000, horizonDays: 30 });
     const d = composeDigest();
     expect(d.text).toContain("ملخص أورفانتا");
     expect(d.pendingDecisions).toBeGreaterThanOrEqual(1);

@@ -73,6 +73,7 @@ export function buildChairmanDigest(since: string, now = new Date()): ChairmanDi
     return {
       id: item.id,
       subject: memo.subject,
+      impactDate: memo.impactDate, amountSource: memo.amountSource, amountBasis: memo.amountBasis, background: memo.background,
       amountSAR: memo.amountSAR,
       sultanRecommendation: memo.sultanRecommendation,
       approvePath: `/inbox?decision=${encodeURIComponent(item.id)}`,

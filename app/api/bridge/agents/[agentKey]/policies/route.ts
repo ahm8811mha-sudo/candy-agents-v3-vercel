@@ -1,3 +1,4 @@
+import { effectivePolicy } from "@/lib/company/policySchedule";
 import { NextRequest, NextResponse } from "next/server";
 import { getMeetingsStore } from "@/lib/company/meetingsStore";
 import { policyActionSchemas, policyList, runPolicyAction, unappliedFields, type PolicyAction } from "@/lib/company/policies";
@@ -20,7 +21,8 @@ export async function GET(req: NextRequest, context: { params: Promise<{ agentKe
       const id = policyIdFor(tenant, department);
       const policy = await store.getPolicy(tenant, id);
       if (!policy) return NextResponse.json({ ok: false, error: "لا توجد سياسة لهذه الإدارة بعد." }, { status: 404 });
-      return NextResponse.json({ ok: true, policy, versions: await store.listVersions(tenant, id) });
+      const versions = await store.listVersions(tenant, id);
+      return NextResponse.json({ ok: true, policy, effective: effectivePolicy(policy,versions), versions });
     }
     return NextResponse.json({ ok: true, policies: await policyList(store, tenant) });
   } catch (error) { return bridgeError(error); }

@@ -179,8 +179,8 @@ export function buildOfficeDashboard(input: { report: StepsReportLike; spendQueu
       } else if (status === "WAITING_FUNDING") {
         const spend = s.approvalId ? spendById.get(s.approvalId) : undefined;
         stuck.push({ ...base, tone: "wait", reason: "funding", reasonLabel: "بانتظار اعتماد التمويل", since: spend?.createdAt || s.updatedAt, note: null,
-          escalation: spend ? `الطلب عند ${spend.holderName} منذ ${spend.stageAgeHours} س (المهلة ${spend.slaHours} س)` : "لا طلب صرف مفتوح مرتبط بها.",
-          deadline: spend ? new Date(Date.parse(spend.stageSince) + spend.slaHours * 3_600_000).toISOString() : null,
+          escalation: spend ? `الطلب عند ${spend.holderName} منذ ${spend.stageAgeHours} س${spend.slaHours ? " (المهلة " + spend.slaHours + " س)" : ""}` : "لا طلب صرف مفتوح مرتبط بها.",
+          deadline: spend?.slaHours ? new Date(Date.parse(spend.stageSince) + spend.slaHours * 3_600_000).toISOString() : null,
           ...(s.approvalId ? { href: spendHref(s.approvalId), hrefLabel: "افتح ملف الصرف" } : {}) });
       } else if (status === "BLOCKED") {
         stuck.push({ ...base, tone: "late", reason: "blocked", reasonLabel: "معطلة", since: s.updatedAt, note: null, escalation: "يُعيد المسح توجيهها لصاحبها إن لم تحتج صرفاً.", deadline: null });
@@ -192,7 +192,7 @@ export function buildOfficeDashboard(input: { report: StepsReportLike; spendQueu
       projectNumber: report.projects.find((p) => p.id === item.projectId)?.number ?? null, projectHref: item.projectId ? projectHref(item.projectId) : null,
       ownerId: item.holder, ownerName: item.holderName, since: item.stageSince, note: null,
       escalation: item.escalations ? `صُعّد ${item.escalations} مرة، آخرها ${item.lastEscalatedAt?.slice(0, 10) || "—"}` : `يُصعَّد بعد ${item.slaHours} س في المرحلة`,
-      deadline: new Date(Date.parse(item.stageSince) + item.slaHours * 3_600_000).toISOString(), href: item.fileHref, hrefLabel: "افتح ملف الصرف" });
+      deadline: item.slaHours ? new Date(Date.parse(item.stageSince) + item.slaHours * 3_600_000).toISOString() : null, href: item.fileHref, hrefLabel: "افتح ملف الصرف" });
   }
   const order: Record<StuckItem["reason"], number> = { overdue: 0, blocked: 1, spend: 2, external: 3, funding: 4, decision: 5, held: 6 };
   stuck.sort((a, b) => order[a.reason] - order[b.reason] || String(a.since || "").localeCompare(String(b.since || "")));

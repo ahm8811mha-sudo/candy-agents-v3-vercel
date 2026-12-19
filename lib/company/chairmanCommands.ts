@@ -567,7 +567,7 @@ export async function issueChairmanCommand(text: string, options: { now?: string
     const approval = createApproval({
       type: "BUDGET",
       title: commandText.slice(0, 140),
-      detail: "طلب صرف نشأ من أمر رئيس مجلس الإدارة. يجهّز القسم مذكرته، ثم المالية والحوكمة بالتوازي، ثم توصية سلطان، ثم قرار رئيس مجلس الإدارة.",
+      detail: "طلب صرف نشأ من أمر رئيس مجلس الإدارة. يجهّز القسم مذكرته، ثم المالية ثم الحوكمة، ثم توصية سلطان، ثم قرار رئيس مجلس الإدارة.",
       amount,
       requestedRole: "رئيس مجلس الإدارة",
       metadata: { spendChain: chain, commandId: command.id, source: "chairman-command" },

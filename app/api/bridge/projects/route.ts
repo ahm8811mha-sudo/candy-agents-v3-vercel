@@ -103,13 +103,18 @@ const bodySchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("owner_close_all"), apply: z.boolean().optional(), relayedBy: z.string().trim().min(2).max(40).optional() }),
   // The intake kill switch (analysis route, daily idea, radar); lifting it needs a later owner order.
   z.object({ action: z.literal("intake_freeze"), frozen: z.boolean(), note: z.string().trim().min(3).max(300), relayedBy: z.string().trim().min(2).max(40) }),
-  /** Majed's regulatory check on a team-generated idea (government relations). Clears it for the Chairman or blocks it; sets no budget and approves nothing. */
+  // Review the same study revision that was read.
   z.object({
     action: z.literal("idea_regulatory_review"),
     ideaId: z.string().trim().min(3).max(180),
     status: z.enum(["CLEARED", "CLEARED_WITH_CONDITIONS", "BLOCKED"]),
     note: z.string().trim().min(10).max(3000),
-    reviewedBy: z.literal("majed"),
+    reviewedBy: z.literal("majed"), revision: z.number().int().nonnegative(),
+  }),
+  z.object({
+    action: z.literal("idea_governance_review"), ideaId: z.string().trim().min(3).max(180),
+    status: z.enum(["CLEARED","BLOCKED"]), note: z.string().trim().min(10).max(3000),
+    reviewedBy: z.literal("hares"), revision: z.number().int().nonnegative(),
   }),
   z.object({
     action: z.literal("spend_step"),
@@ -132,11 +137,11 @@ export async function POST(req: NextRequest) {
       await hydrateCompany();
       return NextResponse.json({ ok: true, result: await recordRelayedOwnerRejection(body) });
     }
-    if (body.action === "idea_regulatory_review") {
+    if (body.action === "idea_regulatory_review" || body.action === "idea_governance_review") {
       const { recordRegulatoryReviewCritical } = await import("@/lib/company/ideas");
-      const idea = await recordRegulatoryReviewCritical(body.ideaId, { status: body.status, note: body.note }, undefined, "majed");
+      const idea = await recordRegulatoryReviewCritical(body.ideaId, body, undefined, body.reviewedBy);
       if (!idea) return NextResponse.json({ ok: false, error: "الفكرة غير موجودة." }, { status: 404 });
-      return NextResponse.json({ ok: true, result: { ideaId: idea.id, status: idea.status, regulatoryReview: idea.aggregate?.regulatoryReview } });
+      return NextResponse.json({ ok: true, result: { ideaId: idea.id, status: idea.status, revision: idea.revision, regulatoryReview: idea.aggregate?.regulatoryReview, governanceReview: idea.aggregate?.governanceReview } });
     }
     if (body.action === "link_radar_projects") {
       await hydrateCompany();

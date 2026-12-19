@@ -3,11 +3,10 @@
  *
  * No employee may approve or execute a monetary commitment above 0 SAR.
  * A spend request reaches the Chairman only after this chain:
- * preparing department → Abdulrahman (finance) and Hares (governance) in
- * parallel → Sultan (recommendation) → Ahmad (Chairman) approves or rejects.
+ * preparing department → Abdulrahman (finance) → Hares (governance) → Sultan (recommendation) → Ahmad (Chairman) approves or rejects.
  * A stop (finance "غير موافق", governance "موقوف", Sultan "رفض") returns the
  * item to its department with a classified reason and seven days to fix it;
- * after that it is archived. Only the Chairman can override a stop.
+ * after that it is archived. A stopped request cannot be approved.
  *
  * Existing pending money items that have no chain are not deleted and not
  * approved. They are read as waiting on Abdulrahman's finance review and
@@ -33,6 +32,7 @@ export const EMPLOYEE_AGENT_IDS = [
   "ameen",
   "hares",
   "diwan",
+  "it",
 ] as const;
 
 export type SpendStage = "department" | "finance" | "governance" | "sultan" | "owner" | "decided";
@@ -49,7 +49,29 @@ export type SpendReview = {
   reasonCode?: StopReasonCode;
 };
 
-export type SpendChainState = {
+type MemoEvidence = {
+  background?: string;
+  impactDate?: string;
+  amountSource?: string;
+  amountBasis?: "حقيقة" | "تقدير" | "افتراض";
+};
+
+function evidenceOf(row: Record<string, unknown>): MemoEvidence {
+  const value = (key: string) => typeof row[key] === "string" ? row[key].trim() : undefined;
+  return {
+    background: value("background"), impactDate: value("impactDate"), amountSource: value("amountSource"),
+    amountBasis: row.amountBasis === "حقيقة" || row.amountBasis === "تقدير" || row.amountBasis === "افتراض" ? row.amountBasis : undefined,
+  };
+}
+
+function hasMemoEvidence(row: MemoEvidence) {
+  const date = row.impactDate || "";
+  return Boolean(row.background && row.background.trim().length >= 5 && row.amountSource && row.amountSource.trim().length >= 3
+    && row.amountBasis && /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date))
+    && new Date(date).toISOString().slice(0,10) === date);
+}
+
+export type SpendChainState = MemoEvidence & {
   stage: SpendStage;
   preparingAgentId: string;
   subject: string;
@@ -77,7 +99,7 @@ export type SpendChainState = {
 
 export type SpendOption = { key: string; label: string; amountSAR: number; score: number; recommended: boolean; rationale: string };
 
-export type DecisionMemo = {
+export type DecisionMemo = MemoEvidence & {
   id: string;
   subject: string;
   amountSAR: number;
@@ -94,7 +116,7 @@ export type SpendAdvance =
   | { action: "submit_department"; subject: string; options: string; expectedReturn: string; risks: string; amountSAR?: number }
   | { action: "finance_review"; result: FinanceResult; note: string; reasonCode?: StopReasonCode }
   | { action: "governance_review"; result: GovernanceResult; note: string; reasonCode?: StopReasonCode }
-  | { action: "sultan_recommendation"; result: SultanResult; note: string; reasonCode?: StopReasonCode }
+  | (MemoEvidence & { action: "sultan_recommendation"; result: SultanResult; note: string; reasonCode?: StopReasonCode })
   | { action: "resubmit_department"; subject: string; options: string; expectedReturn: string; risks: string; amountSAR?: number }
   | { action: "return_to_department"; note: string }
   | { action: "owner_decision"; decision: "APPROVED" | "REJECTED"; note?: string }
@@ -143,7 +165,7 @@ export function isArchived(item: ApprovalLike): boolean {
   return archivedMark(item) !== null;
 }
 
-const CHAIRMAN_ROLES = new Set(["OWNER", "ADMIN"]);
+const CHAIRMAN_ROLES = new Set(["OWNER"]);
 
 export function isMonetarySpend(amount: unknown): boolean {
   const value = typeof amount === "number" ? amount : Number(amount);
@@ -208,6 +230,7 @@ export function parseSpendChain(value: unknown, amountSAR: number, title = ""): 
   const stage = String(row.stage || "");
   if (!["department", "finance", "governance", "sultan", "owner", "decided"].includes(stage)) return null;
   return {
+    ...evidenceOf(row),
     stage: stage as SpendStage,
     preparingAgentId: String(row.preparingAgentId || "department"),
     subject: String(row.subject || title),
@@ -279,8 +302,16 @@ export function readSpendChain(item: ApprovalLike): SpendChainState | null {
   if (!isMonetarySpend(item.amount)) return null;
   const amount = Number(item.amount);
   const stored = parseSpendChain(item.metadata?.spendChain, amount, item.title);
-  if (stored) return stored;
+  if (stored) {
+    if (stored.amountSAR !== amount && !stored.decision && !spendStop(stored)) {
+      return blankSpendChain({ amountSAR: amount, subject: item.title, preparingAgentId: stored.preparingAgentId, note: "تغيّر المبلغ. أعد تقديم الملف للمراجعة." });
+    }
+    return stored;
+  }
   if (item.status && item.status !== "PENDING" && item.status !== "DEFERRED") return null;
+  // The idea RPC creates an approval without a department memo. Start it
+  // with the originating department instead of skipping straight to finance.
+  if (item.type === "IDEA") return blankSpendChain({ amountSAR:amount, subject:item.title, preparingAgentId:"rased" });
   return blankSpendChain({
     amountSAR: amount,
     subject: item.title || "طلب صرف قائم",
@@ -296,10 +327,14 @@ export function isOwnerReadySpend(state: SpendChainState | null): boolean {
   if (state.governanceReview?.result === "موقوف") return false;
   // A stopped request is never "awaiting the Chairman's decision" (G6).
   if (spendStop(state)) return false;
-  return state.stage === "owner"
-    && Boolean(state.financeReview)
-    && Boolean(state.governanceReview)
-    && Boolean(state.sultanRecommendation);
+  const { financeReview: f, governanceReview: g, sultanRecommendation: r } = state;
+  return state.stage === "owner" && isMonetarySpend(state.amountSAR)
+    && hasMemoEvidence(state) && [state.subject, state.options, state.expectedReturn, state.risks].every(t => t.trim().length >= 3)
+    && f?.by === SPEND_ACTORS.finance && ["موافق", "مشروط"].includes(f.result)
+    && g?.by === SPEND_ACTORS.governance && ["سليم", "مشروط"].includes(g.result)
+    && r?.by === SPEND_ACTORS.sultan && ["موافقة", "تعديل"].includes(r.result)
+    && [f,g,r].every(review => review.note.trim().length >= 8)
+    && Date.parse(f.at) <= Date.parse(g.at) && Date.parse(g.at) <= Date.parse(r.at);
 }
 
 export type SpendStop = { by: "finance" | "governance" | "sultan"; result: string; note: string; at: string; label: string; reasonCode: StopReasonCode; reason: string };
@@ -392,14 +427,11 @@ export function collapseDuplicates<T extends ApprovalLike>(items: T[]): Array<T 
   return [...groups.values()];
 }
 
-/** Finance and governance review in parallel; both are open until each has written its review. */
+/** Governance must review the financial opinion, never race it. */
 export function pendingReviewers(state: SpendChainState): string[] {
   if (state.decision || state.stage === "decided" || spendStop(state)) return [];
   if (state.stage !== "finance" && state.stage !== "governance") return [];
-  return [
-    ...(state.financeReview ? [] : [SPEND_ACTORS.finance]),
-    ...(state.governanceReview ? [] : [SPEND_ACTORS.governance]),
-  ];
+  return !state.financeReview || state.needsChainReview ? [SPEND_ACTORS.finance] : [SPEND_ACTORS.governance];
 }
 
 export function spendStageAgent(state: SpendChainState): string | null {
@@ -416,6 +448,7 @@ export function spendStageAgent(state: SpendChainState): string | null {
 export function toDecisionMemo(id: string, state: SpendChainState): DecisionMemo {
   return {
     id,
+    ...evidenceOf(state),
     subject: state.subject || "طلب صرف",
     amountSAR: state.amountSAR,
     options: state.options || "غير مذكور في الطلب",
@@ -431,7 +464,9 @@ export function toDecisionMemo(id: string, state: SpendChainState): DecisionMemo
 export function formatDecisionMemo(memo: DecisionMemo): string {
   return [
     `الموضوع: ${memo.subject}`,
-    `المبلغ: ${memo.amountSAR} ر.س`,
+    `الخلفية: ${memo.background || "غير مكتملة"}`,
+    `المبلغ: ${memo.amountSAR} ر.س · ${memo.amountBasis || "غير مصنّف"} · المصدر: ${memo.amountSource || "غير مسجّل"}`,
+    `تاريخ أثر الانتظار: ${memo.impactDate || "غير محدد"}`,
     `الخيارات والبدائل: ${memo.options}`,
     `العائد المتوقع: ${memo.expectedReturn}`,
     `المخاطر: ${memo.risks}`,
@@ -490,8 +525,9 @@ function advanceSpendChainStep(state: SpendChainState, actorId: string, advance:
       throw new Error("مذكرة القسم تحتاج الموضوع والبدائل والعائد والمخاطر.");
     }
     const amount = advance.amountSAR ?? state.amountSAR;
+    if (amount !== state.amountSAR) throw new Error("تغيّر المبلغ يتطلب طلباً جديداً حتى تتطابق المذكرة مع مبلغ القرار.");
     if (!isMonetarySpend(amount)) throw new Error("لا سلسلة صرف بلا مبلغ أكبر من صفر.");
-    return { ...next, stage: "finance", subject, options, expectedReturn, risks, amountSAR: amount, preparingAgentId: actorId === "department" ? state.preparingAgentId : actorId };
+    return { ...next, ...evidenceOf({}), optionSet: null, consultations: null, stage: "finance", subject, options, expectedReturn, risks, amountSAR: amount, preparingAgentId: actorId === "department" ? state.preparingAgentId : actorId };
   }
 
   if (advance.action === "resubmit_department") {
@@ -502,9 +538,10 @@ function advanceSpendChainStep(state: SpendChainState, actorId: string, advance:
     const subject = advance.subject.trim(), options = advance.options.trim(), expectedReturn = advance.expectedReturn.trim(), risks = advance.risks.trim();
     if (subject.length < 3 || options.length < 3 || expectedReturn.length < 3 || risks.length < 3) throw new Error("مذكرة القسم تحتاج الموضوع والبدائل والعائد والمخاطر.");
     const amount = advance.amountSAR ?? state.amountSAR;
+    if (amount !== state.amountSAR) throw new Error("تغيّر المبلغ يتطلب طلباً جديداً حتى تتطابق المذكرة مع مبلغ القرار.");
     if (!isMonetarySpend(amount)) throw new Error("لا سلسلة صرف بلا مبلغ أكبر من صفر.");
     const stop = spendStop(state)!;
-    return { ...next, stage: "finance", subject, options, expectedReturn, risks, amountSAR: amount, financeReview: null, governanceReview: null, sultanRecommendation: null, needsChainReview: false, note: `أُعيد تقديمه بعد إيقاف سابق (${stop.reason}): ${stop.note}`.slice(0, 600) };
+    return { ...next, ...evidenceOf({}), optionSet: null, consultations: null, stage: "finance", subject, options, expectedReturn, risks, amountSAR: amount, financeReview: null, governanceReview: null, sultanRecommendation: null, needsChainReview: false, note: `أُعيد تقديمه بعد إيقاف سابق (${stop.reason}): ${stop.note}`.slice(0, 600) };
   }
 
   if (advance.action === "return_to_department") {
@@ -520,31 +557,38 @@ function advanceSpendChainStep(state: SpendChainState, actorId: string, advance:
     if (state.financeReview && !state.needsChainReview) throw new Error("سُجّلت المراجعة المالية على هذا الطلب.");
     const review: SpendReview = { result: advance.result, note: requireNote(advance.note, "المراجعة المالية"), by: actorId, at: now, ...(advance.result === "غير موافق" ? { reasonCode: stopReasonCode(advance.reasonCode) } : {}) };
     if (advance.result === "غير موافق") return { ...next, stage: "owner", needsChainReview: false, financeReview: review, note: "غير موافق من المالية، أُعيد للقسم." };
-    const governanceDone = Boolean(state.governanceReview) && state.governanceReview?.result !== "موقوف";
-    return { ...next, stage: governanceDone ? "sultan" : "governance", needsChainReview: false, financeReview: review };
+    return { ...next, stage: "governance", governanceReview: null, sultanRecommendation: null, needsChainReview: false, financeReview: review };
   }
 
   if (advance.action === "governance_review") {
     if (state.stage !== "governance" && state.stage !== "finance") throw new Error("فحص الحوكمة يأتي بعد تجهيز القسم.");
-    if (state.stage === "finance" && state.needsChainReview) throw new Error("فحص الحوكمة يأتي بعد المراجعة المالية لهذا الطلب القائم.");
+    if (state.stage !== "governance" || state.needsChainReview || !state.financeReview || spendStop(state)) throw new Error("فحص الحوكمة يأتي بعد المراجعة المالية لهذا الطلب القائم.");
     if (actorId !== SPEND_ACTORS.governance) throw new Error("فحص الحوكمة لحارس فقط.");
     if (state.governanceReview) throw new Error("سُجّل فحص الحوكمة على هذا الطلب.");
     const review: SpendReview = { result: advance.result, note: requireNote(advance.note, "فحص الحوكمة"), by: actorId, at: now, ...(advance.result === "موقوف" ? { reasonCode: stopReasonCode(advance.reasonCode) } : {}) };
     if (advance.result === "موقوف") {
       return { ...next, stage: "owner", governanceReview: review, note: "موقوف من الحوكمة، أُعيد للقسم. لا يُرفع لسلطان." };
     }
-    return { ...next, stage: state.financeReview ? "sultan" : "finance", governanceReview: review };
+    return { ...next, stage: "sultan", governanceReview: review };
   }
 
   if (advance.action === "sultan_recommendation") {
     if (state.stage !== "sultan") throw new Error("توصية سلطان تأتي بعد فحص حارس.");
     if (actorId !== SPEND_ACTORS.sultan) throw new Error("التوصية النهائية لسلطان فقط، وليست اعتماداً.");
     if (!state.financeReview || !state.governanceReview) throw new Error("لا توصية قبل اكتمال المالية والحوكمة.");
-    return {
-      ...next,
+    if (state.legacy && advance.result !== "رفض" && [state.options,state.expectedReturn,state.risks].some(t => !t.trim())) {
+      return { ...next, stage:"department", financeReview:null, governanceReview:null, sultanRecommendation:null, note:"أكمل ملف القسم وأعد المراجعتين قبل التوصية." };
+    }
+    if (advance.result !== "رفض" && !hasMemoEvidence(advance)) {
+      throw new Error("أكمل المذكرة بالخلفية ومصدر المبلغ وتصنيفه وتاريخ أثر الانتظار (background, amountSource, amountBasis, impactDate).");
+    }
+    const proposed: SpendChainState = {
+      ...next, ...evidenceOf(advance),
       stage: "owner",
       sultanRecommendation: { result: advance.result, note: requireNote(advance.note, "توصية سلطان"), by: actorId, at: now, ...(advance.result === "رفض" ? { reasonCode: stopReasonCode(advance.reasonCode) } : {}) },
     };
+    if (advance.result !== "رفض" && !isOwnerReadySpend(proposed)) throw new Error("ملف الطلب ناقص أو ترتيب المراجعات غير صحيح. أعد الملف للقسم.");
+    return proposed;
   }
 
   const stop = spendStop(state);

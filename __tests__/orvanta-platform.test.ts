@@ -10,7 +10,8 @@ import {
   _clearAgentOverrides,
 } from "../lib/company/agentOverrides";
 import { getFeedCursor } from "../lib/company/feed";
-import { submitIdea, _clearIdeas } from "../lib/company/ideas";
+import { reviewedIdea } from "./fixtures/reviewedIdea";
+import { _clearIdeas } from "../lib/company/ideas";
 import { _clearApprovals } from "../lib/approvals";
 import { _clearDecisions } from "../lib/decisions";
 
@@ -87,14 +88,14 @@ describe("realtime-lite feed cursor (roadmap #1)", () => {
 
   it("changes the fingerprint when a governed store mutates", () => {
     const before = getFeedCursor();
-    submitIdea({ study: completeStudy, title: "فكرة للبث", hypothesis: "ف", budgetSAR: 8_000, horizonDays: 21 });
+    reviewedIdea({ study: completeStudy, title: "فكرة للبث", hypothesis: "ف", budgetSAR: 8_000, horizonDays: 21 });
     const after = getFeedCursor();
     expect(after.version).not.toBe(before.version);
     expect(after.pending).toBeGreaterThan(before.pending);
   });
 
   it("is stable when nothing changes", () => {
-    submitIdea({ study: completeStudy, title: "فكرة ثابتة", hypothesis: "ف", budgetSAR: 8_000, horizonDays: 21 });
+    reviewedIdea({ study: completeStudy, title: "فكرة ثابتة", hypothesis: "ف", budgetSAR: 8_000, horizonDays: 21 });
     expect(getFeedCursor().version).toBe(getFeedCursor().version);
   });
 });
