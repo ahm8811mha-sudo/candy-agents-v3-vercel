@@ -141,7 +141,7 @@ function spendCard(item: ApprovalItem & { duplicateCount: number; duplicateIds: 
     legal: null,
     amountSAR: chain.amountSAR,
     evidencePath: `/inbox?decision=${encodeURIComponent(item.id)}`,
-    ifNoDecision: "لا يُعتمد أي صرف تلقائياً أبداً. تذكير بعد 48 ساعة، وتنتهي المذكرة بعد 14 يوماً ويمكن إعادة تقديمها.",
+    ifNoDecision: `لا يُعتمد أي صرف تلقائياً. تاريخ أثر الانتظار ${chain.impactDate}. المصدر ${chain.amountSource} (${chain.amountBasis}).`,
     requestedAt: new Date(requested).toISOString(),
     remindAt: new Date(requested + 2 * DAY).toISOString(),
     expiresAt: new Date(requested + 14 * DAY).toISOString(),

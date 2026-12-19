@@ -133,7 +133,7 @@ export default function EnterpriseOperatingSystem() {
       });
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error(json.error || "تعذر تشغيل العملية.");
-      setMessage(action === "seed" ? "تم تجهيز أساس النظام المؤسسي." : "تم تشغيل رادار الفرص.");
+      setMessage(action === "seed" ? "تم تجهيز أساس النظام المؤسسي." : json.result?.reason || "تم تشغيل رادار الفرص.");
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "تعذر تشغيل العملية.");

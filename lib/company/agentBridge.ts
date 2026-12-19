@@ -58,6 +58,10 @@ const actionSchema = z.object({
   approvalId: z.string().trim().min(3).max(120).optional(),
   commandId: z.string().trim().min(3).max(120).optional(),
   action: z.string().trim().min(3).max(40),
+  background: z.string().trim().max(2000).optional(),
+  impactDate: z.iso.date().optional(),
+  amountSource: z.string().trim().max(1000).optional(),
+  amountBasis: z.enum(["حقيقة","تقدير","افتراض"]).optional(),
   subject: z.string().trim().max(300).optional(),
   options: z.string().trim().max(2_000).optional(),
   expectedReturn: z.string().trim().max(2_000).optional(),
@@ -193,7 +197,7 @@ export function spendQueueForAgent(agentId: string): ApprovalItem[] {
     if (!chain) return false;
     // Returned (stopped) requests sit with the department that prepared them (G4).
     if (spendStop(chain)) return returnHolder(item) === agentId;
-    // Finance and governance review in parallel.
+    // Finance first, then governance.
     if (pendingReviewers(chain).includes(agentId)) return true;
     return spendHolder(item) === agentId;
   });
@@ -237,11 +241,13 @@ export async function agentWorkspace(agentId: string) {
       authorityLimitSAR: agent.authorityLimitSAR,
       spendApproval: agent.id === "owner" ? "chairman" : "none",
     },
+    opportunityReviews: await opportunityQueue(agentId),
     commands: commandsForAgent(agentId).map(publicCommandStatus),
     spendQueue: spendQueueForAgent(agentId).map((item) => ({
       id: item.id,
       title: item.title,
       amountSAR: item.amount,
+      dossier: readSpendChain(item),
       stage: readSpendChain(item)?.stage,
       needsChainReview: readSpendChain(item)?.needsChainReview === true,
       reviews: spendReviewHistory(readSpendChain(item)),
@@ -256,10 +262,19 @@ export async function agentWorkspace(agentId: string) {
   };
 }
 
+async function opportunityQueue(agentId: string) {
+  if (!["majed","hares","sultan"].includes(agentId) || !getSupabaseAdmin()) return [];
+  const { readIdeasCritical } = await import("./ideas");
+  const { opportunityReviewTask } = await import("./opportunityPolicy");
+  return (await readIdeasCritical()).map(i => opportunityReviewTask(i))
+    .filter(t => t && (t.reviewer === agentId || t.escalateTo === agentId));
+}
+
 export async function agentInbox(agentId: string) {
   if (!isBridgeAgent(agentId)) throw new Error("موظف غير معروف.");
   return {
     agentId,
+    opportunityReviews: await opportunityQueue(agentId),
     commands: commandsForAgent(agentId).map(publicCommandStatus),
     projectSteps: await stepsForAgent(agentId).catch(() => []),
     ...(TEAM_OVERVIEW_AGENTS.has(agentId) ? { teamSteps: await teamStepsOverview().catch(() => []) } : {}),
@@ -269,6 +284,7 @@ export async function agentInbox(agentId: string) {
         id: item.id,
         title: item.title,
         amountSAR: item.amount ?? null,
+        dossier: chain,
         stage: chain?.stage || null,
         needsChainReview: chain?.needsChainReview === true,
         legacy: chain?.legacy === true,
@@ -327,13 +343,25 @@ function asAdvance(agentId: string, body: z.infer<typeof actionSchema>): SpendAd
     if (body.result !== "موافقة" && body.result !== "رفض" && body.result !== "تعديل") {
       throw new Error("توصية سلطان: موافقة أو رفض أو تعديل.");
     }
-    return { action: "sultan_recommendation", result: body.result, note: body.note || "", reasonCode: stopReasonCode(body.reasonCode) };
+    return { action: "sultan_recommendation", background: body.background, impactDate: body.impactDate, amountSource: body.amountSource, amountBasis: body.amountBasis, result: body.result, note: body.note || "", reasonCode: stopReasonCode(body.reasonCode) };
   }
   throw new Error("إجراء صرف غير معروف.");
 }
 
 export async function postBridgeAction(agentId: string, input: unknown) {
   if (!isBridgeAgent(agentId)) throw new Error("موظف غير معروف.");
+  const review = z.object({
+    action: z.enum(["idea_regulatory_review","idea_governance_review"]), ideaId: z.string().trim().min(3).max(180),
+    status: z.enum(["CLEARED","CLEARED_WITH_CONDITIONS","BLOCKED"]), revision: z.number().int().nonnegative(),
+    note: z.string().trim().min(10).max(3000),
+  }).safeParse(input);
+  if (review.success) {
+    if (agentId !== (review.data.action === "idea_regulatory_review" ? "majed" : "hares")) throw new Error("هذا الفحص لفريق المراجعة المختص فقط.");
+    const { recordRegulatoryReviewCritical } = await import("./ideas");
+    const idea = await recordRegulatoryReviewCritical(review.data.ideaId, review.data, getTenantId(), agentId);
+    if (!idea) throw new Error("الفكرة غير موجودة.");
+    return { kind: "opportunity" as const, ideaId: idea.id, status: idea.status, revision: idea.revision };
+  }
   const body = actionSchema.parse(input);
   if (body.kind === "command") {
     if (!body.commandId) throw new Error("يلزم معرّف الأمر.");
@@ -354,6 +382,7 @@ export async function postBridgeAction(agentId: string, input: unknown) {
   await hydrateApprovals();
   const item = listApprovals().find((approval) => approval.id === body.approvalId);
   if (!item) throw new Error("طلب الصرف غير موجود.");
+  if (!["PENDING","DEFERRED"].includes(item.status)) throw new Error("صدر قرار على الطلب.");
   const state = readSpendChain(item);
   if (!state) throw new Error("هذا العنصر ليس طلباً مالياً.");
   const next = advanceSpendChain(state, agentId, asAdvance(agentId, body));

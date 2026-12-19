@@ -1,3 +1,4 @@
+import { effectivePolicy } from "@/lib/company/policySchedule";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireCompanyContext } from "@/lib/company-os/context";
@@ -19,7 +20,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     if (!policy) return NextResponse.json({ ok: false, error: "السياسة غير موجودة." }, { status: 404 });
     const [versions, meeting] = await Promise.all([store.listVersions(auth.context.tenantId, policy.id), policy.meetingId ? store.getMeeting(auth.context.tenantId, policy.meetingId) : null]);
     return NextResponse.json({
-      ok: true, policy, versions: versions.map((v) => ({ ...v, authorName: employeeName(v.author) })), authorName: employeeName(policy.author),
+      ok: true, policy, effective: effectivePolicy(policy,versions), versions: versions.map((v) => ({ ...v, authorName: employeeName(v.author) })), authorName: employeeName(policy.author),
       reviewedByName: policy.reviewedBy ? employeeName(policy.reviewedBy) : null,
       meeting: meeting ? { id: meeting.id, title: meeting.title, meetingDate: meeting.meetingDate } : null,
       awaitingChairman: policy.status === "REVIEWED" && Boolean(policy.submittedAt),

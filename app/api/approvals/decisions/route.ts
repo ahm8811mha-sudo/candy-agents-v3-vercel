@@ -25,7 +25,8 @@ import { canSignOff, canSignOffMoney } from "@/lib/company/access";
 import { recordBudgetOwnerDecision, recordExecutionApprovalOwnerDecision, recordIdeaOwnerDecision } from "@/lib/company/projectGovernance";
 import { ownerDecisionAuthFromRequest } from "@/lib/company/ownerDecisionAuth";
 import { approvalTierForDecision } from "@/lib/company/governance";
-import { chairmanSpendBlock, approvalVisibleToChairman, readSpendChain, type SpendOption } from "@/lib/company/spendChain";
+import { isChairmanSession } from "@/lib/company/meetingsBridge";
+import { isOwnerReadySpend, chairmanSpendBlock, approvalVisibleToChairman, readSpendChain, type SpendOption } from "@/lib/company/spendChain";
 import { settleChairmanCommandForSpend } from "@/lib/company/chairmanCommands";
 import { recordAuditCritical } from "@/lib/company/audit";
 import { hydrateCompany } from "@/lib/company/hydrate";
@@ -105,6 +106,23 @@ export async function POST(req: NextRequest) {
     if (decision === "APPROVED") {
       const money = canSignOffMoney(user?.role ?? null, amountSAR);
       if (!money.allowed) return NextResponse.json({ ok: false, error: money.reason }, { status: 403 });
+    }
+    if (decision === "APPROVED" && target.status !== "APPROVED") {
+      if ((amountSAR > 0 || target.type === "IDEA") && !isChairmanSession(user)) {
+        return NextResponse.json({ ok: false, error: "القرار يتطلب جلسة رئيس مجلس الإدارة داخل الموقع." }, {status:403});
+      }
+      if (amountSAR > 0 && (Number(target.amount) !== amountSAR || !isOwnerReadySpend(readSpendChain(target)))) {
+        return NextResponse.json({ok:false,error:"أكمل سلسلة المراجعة للمبلغ نفسه قبل الاعتماد."},{status:409});
+      }
+      if (target.metadata?.actionKind === "OPPORTUNITY_RADAR_PILOT") {
+        const { getIdeaCritical } = await import("@/lib/company/ideas");
+        const { radarStudyReady } = await import("@/lib/company/opportunityPolicy");
+        const studyId = String(target.metadata.studyIdeaId || "");
+        const title = String((target.metadata.opportunity as {title?:string})?.title || "");
+        if (!studyId || !radarStudyReady(await getIdeaCritical(studyId, auth.context.tenantId),title)) {
+          return NextResponse.json({ok:false,error:"لا يمكن اعتماد التجربة قبل فحص الفرصة واعتماد دراستها."},{status:409});
+        }
+      }
     }
     if (decision === "APPROVED" && target.type === "IDEA" && target.status !== "APPROVED") {
       await assertIdeaDecisionReady(String(target.metadata?.ideaId || ""), auth.context.tenantId);

@@ -8,6 +8,7 @@ import { PolicyText, dayText, num, policyStatus, timeText } from "./MinutesForma
 type Version = { id: string; version: number; title: string; content: string; note: string | null; authorName: string; createdAt: string };
 type Detail = {
   policy: { id: string; departmentName: string; title: string; status: string; version: number; approvedVersion: number | null; content: string; submittedAt: string | null; approvedBy: string | null; approvedAt: string | null; reviewedAt: string | null; chairmanNote: string | null; updatedAt: string };
+  effective: Pick<Version,"title" | "content" | "version"> | null;
   versions: Version[]; authorName: string; reviewedByName: string | null; meeting: { id: string; title: string; meetingDate: string } | null; awaitingChairman: boolean; canApprove: boolean;
 };
 
@@ -57,7 +58,9 @@ export default function PolicyDetail({ id }: { id: string }) {
         </div>
         {message ? <p className={styles.muted} role="status">{message}</p> : null}
       </section> : message ? <p className={styles.muted} role="status">{message}</p> : null}
-      <section className={styles.panel} aria-labelledby="pol-text"><h2 id="pol-text">نص السياسة</h2><PolicyText text={p.content} /></section>
+      {p.approvedVersion && !data.effective ? <p className={styles.alert}>تعذّر التحقق من نص الإصدار النافذ في سجل النسخ.</p> : null}
+      {data.effective && p.status !== "APPROVED" ? <section className={styles.panel}><h2>النص النافذ · الإصدار {data.effective.version}</h2><PolicyText text={data.effective.content} /></section> : null}
+      <section className={styles.panel} aria-labelledby="pol-text"><h2 id="pol-text">{p.status === "APPROVED" ? "نص السياسة المعتمدة" : "النص المقترح للمراجعة"}</h2><PolicyText text={p.content} /></section>
       <section className={`${styles.panel} ${styles.versions}`} aria-labelledby="pol-versions"><h2 id="pol-versions">الإصدارات <span className={styles.count}>{num.format(data.versions.length)}</span></h2>
         {data.versions.map((v) => <details key={v.id}><summary>الإصدار {num.format(v.version)} · {v.authorName} · {timeText(v.createdAt)}{v.note ? ` · ${v.note}` : ""}</summary><PolicyText text={v.content} /></details>)}
       </section>

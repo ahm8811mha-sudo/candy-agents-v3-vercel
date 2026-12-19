@@ -248,18 +248,14 @@ export async function runOpportunityRadar(source = "MANUAL", request = "", evide
   const financeReview = {
     department: "Financial Center / CFO",
     reviewer_role: "CFO",
-    budget_available: isCashPositive || requestedBudget <= 10000,
+    budget_available: null,
     allocated_budget: requestedBudget,
     budget_breakdown: budgetBreakdown,
     budget_to_current_profit_ratio: status.financials.profit > 0 ? requestedBudget / status.financials.profit : null,
-    expected_roi_percent: isCashPositive ? 35 : 18,
+    expected_roi_percent: null,
     financial_risk: status.intelligence.riskLevel,
-    decision:
-      !isCashPositive && requestedBudget > 8000
-        ? "ADJUST_BUDGET_BEFORE_APPROVAL"
-        : requestedBudget > 5000
-          ? "CONDITIONAL_CFO_APPROVAL_REQUIRED"
-          : "APPROVE_LIMITED_PILOT",
+    decision: "PENDING_FINANCE_REVIEW",
+    basis: "Assumptions for study only. No approved budget.",
     conditions: [
       "Do not spend beyond the allocated pilot budget.",
       "Stop spend if CAC exceeds target by 25%.",
@@ -285,11 +281,11 @@ export async function runOpportunityRadar(source = "MANUAL", request = "", evide
   };
   const ceoDecision = {
     department: "CEO Office",
-    final_decision_owner: "CEO",
+    final_decision_owner: "OWNER",
     final_decision: "PENDING_CEO_REVIEW",
     required_reviews: ["Financial Center / CFO", "Marketing Center"],
-    decision_rule: "CEO approves, modifies, or rejects only after CFO budget review and Marketing feasibility review.",
-    next_ceo_action: "Review the opportunity package, CFO conditions, and marketing validation plan before authorizing execution.",
+    decision_rule: "Finance, governance and CEO recommendation precede the owner decision.",
+    next_ceo_action: "Review the opportunity package, CFO conditions, and marketing validation plan before recommending a decision.",
     decision_due_date: dateAfterDays(1),
   };
   const opportunity = {
@@ -301,7 +297,7 @@ export async function runOpportunityRadar(source = "MANUAL", request = "", evide
     allocated_budget: requestedBudget,
     budget_breakdown: budgetBreakdown,
     pilot_marketing_budget: pilotMarketingBudget,
-    expected_roi: isCashPositive ? 35 : 18,
+    expected_roi: null,
     risk: status.intelligence.riskLevel,
     opportunity_score: best.score,
     opportunity_window_days: opportunityWindowDays,
@@ -318,12 +314,12 @@ export async function runOpportunityRadar(source = "MANUAL", request = "", evide
       "CAC and conversion check after 72 hours",
       "CEO review after 7 days",
     ],
-    financial_gate: requestedBudget > 5000 ? "CFO approval required before spend" : "Pilot spend allowed",
+    financial_gate: "Owner decision required before any commitment",
     finance_review: financeReview,
     marketing_review: marketingReview,
     ceo_decision: ceoDecision,
-    decision_path: "Financial Center/CFO review -> Marketing Center feasibility review -> CEO final decision",
-    next_step: "CFO validates pilot budget, Marketing confirms feasibility, then CEO Office makes the final approval, modification, or rejection.",
+    decision_path: "Department -> Finance -> Governance -> CEO recommendation -> Owner",
+    next_step: "Finance and then governance review the file before the CEO recommends a decision to the owner.",
   };
 
   // Respect the Chairman: no paid request while the CR is suspended, and no
@@ -354,13 +350,33 @@ export async function runOpportunityRadar(source = "MANUAL", request = "", evide
     return { skipped: true, held: true, code: guard.code, reason: guard.reason, until: guard.until, basedOn: guard.basedOn, idea: best.title, requestedBudget };
   }
 
+  // A radar score is an assumption. Route it through the same study, legal and
+  // governance checks before creating a pilot, marketing draft or spend request.
+  const { readIdeasCritical, submitIdeaCritical, normalizeIdeaTitle } = await import("./company/ideas");
+  const { radarStudyReady } = await import("./company/opportunityPolicy");
+  const { getTenantId } = await import("./tenant");
+  const tenant = getTenantId();
+  const key = "radar:" + normalizeIdeaTitle(best.title);
+  const existing = (await readIdeasCritical(tenant)).find(i => i.aggregate?.generationKey === key || normalizeIdeaTitle(i.title) === normalizeIdeaTitle(best.title));
+  if (!existing || existing.aggregate?.generationKey !== key || !radarStudyReady(existing, best.title)) {
+    const { createHash } = await import("node:crypto");
+    const idea = existing || await submitIdeaCritical({
+      id: "idea-radar-" + createHash("sha256").update(tenant + "/" + key).digest("hex").slice(0,32),
+      title: best.title, hypothesis: requestText + " · تقدير أولي للمراجعة فقط " + requestedBudget + " ر.س",
+      source:"TEAM", proposedBy:"rased", generationKey:key, budgetSAR:0, horizonDays:executionDurationDays,
+      study:{ kind:"COMMERCIAL", demandEvidence:evidence.slice(0,3000) },
+    },tenant,"rased");
+    return { skipped:true, held:true, code:"STUDY_REQUIRED", ideaId:idea.id, run:null,
+      reason:"لم يُفتح طلب صرف. يلزم اعتماد دراسة مستقلة بعد الفحص النظامي والحوكمة. لا تُفتح الملفات المغلقة تلقائياً." };
+  }
+  const reviewedOpportunity = { ...opportunity, studyIdeaId:existing.id, scoreBasis:"افتراض", budgetBasis:"تقدير" };
   const { data: run, error: runError } = await supabase
     .from("opportunity_radar_runs")
     .insert({
       source,
       status: "PENDING_CEO_REVIEW",
       signal_summary: `${best.title}: allocated budget ${requestedBudget} SAR, opportunity window ${opportunityWindowDays} days, execution ${executionDurationDays} days. Awaiting CEO after CFO and Marketing review.`,
-      recommended_opportunity: opportunity,
+      recommended_opportunity: reviewedOpportunity,
       request_text: requestText,
       allocated_budget: requestedBudget,
       opportunity_window_days: opportunityWindowDays,
@@ -368,7 +384,7 @@ export async function runOpportunityRadar(source = "MANUAL", request = "", evide
       finance_review: financeReview,
       marketing_review: marketingReview,
       ceo_decision: ceoDecision,
-      cfo_required: requestedBudget > 5000,
+      cfo_required: true,
       ceo_required: true,
     })
     .select()
@@ -423,7 +439,7 @@ export async function runOpportunityRadar(source = "MANUAL", request = "", evide
     amount: requestedBudget,
     riskLevel: status.intelligence.riskLevel,
     actorRole: "محلل الفرص",
-    metadata: { actionKind: "OPPORTUNITY_RADAR_PILOT", campaignId: campaign.id, opportunity },
+    metadata: { actionKind: "OPPORTUNITY_RADAR_PILOT", campaignId: campaign.id, opportunity: reviewedOpportunity, studyIdeaId:existing.id },
   });
   // Every radar request belongs to a project: a proposal record that follows the decision.
   let projectId: string | null = null;
@@ -471,7 +487,7 @@ export async function runOpportunityRadar(source = "MANUAL", request = "", evide
   const { error: actionError } = await supabase.from("business_actions").insert({
     action_type: "PROACTIVE_OPPORTUNITY_REVIEW",
     title: "Review proactive opportunity radar proposal",
-    description: `${opportunity.next_step} CEO final decision is pending after finance and marketing review.`,
+    description: `${opportunity.next_step} Owner decision required after finance, governance and CEO recommendation.`,
     status: governance.allowedToExecute ? "QUEUED" : "WAITING_APPROVAL",
     execution_mode: "INTERNAL",
     provider: "CEO Office + CFO + Marketing",

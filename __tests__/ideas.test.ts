@@ -1,3 +1,4 @@
+import { reviewedIdea } from "./fixtures/reviewedIdea";
 import { beforeEach, describe, expect, it } from "vitest";
 import { regulatoryReviewCleared, submitIdea, listIdeas, ensureDailyIdea, addRecommendation, enrichIdea, syncIdeasWithApprovals, ideaStats, _clearIdeas } from "../lib/company/ideas";
 import { assessIdea, opportunitiesFromRecords } from "../lib/company/ideaAssessment";
@@ -16,14 +17,14 @@ describe("evidence-based ideas", () => {
     expect(idea.aggregate?.confidence).toBe(0);
     expect(listApprovals()).toHaveLength(0);
   });
-  it("creates a governed approval only after complete inputs", () => {
-    const idea = submitIdea({ title: "دراسة مكتملة", hypothesis: "اختبار فكرة تجارية", budgetSAR: 30000, horizonDays: 30, study: completeStudy });
+  it("creates a governed approval after complete inputs and both reviews", () => {
+    const idea = reviewedIdea({ title: "دراسة مكتملة", hypothesis: "اختبار فكرة تجارية", budgetSAR: 30000, horizonDays: 30, study: completeStudy });
     expect(idea.status).toBe("PENDING_APPROVAL"); expect(idea.tier).toBe("T2");
     const approval = listApprovals().find((a) => a.metadata?.ideaId === idea.id)!;
     expect(approval.amount).toBe(30000); expect(approval.type).toBe("IDEA");
   });
   it("retains the high-budget authority tier with all three department reviews", () => {
-    const idea = submitIdea({ title: "توسع كبير", hypothesis: "اختبار التوسع المقترح", budgetSAR: 150000, horizonDays: 60, study: completeStudy });
+    const idea = reviewedIdea({ title: "توسع كبير", hypothesis: "اختبار التوسع المقترح", budgetSAR: 150000, horizonDays: 60, study: completeStudy });
     expect(idea.tier).toBe("T3");
     expect(idea.recommendations.map((r) => r.agentId)).toEqual(["abdulrahman", "noura", "fahad"]);
     expect(listApprovals()[0].metadata?.tier).toBe("T3");
@@ -52,7 +53,7 @@ describe("evidence-based ideas", () => {
     expect(updated!.aggregate?.verdict).toBe("REJECT");
   });
   it.each(["APPROVED", "REJECTED"] as const)("reflects the %s decision", (status) => {
-    const idea = submitIdea({ title: "قرار الفكرة", hypothesis: "اختبار ربط القرار بالفكرة", budgetSAR: 50000, horizonDays: 30, study: completeStudy });
+    const idea = reviewedIdea({ title: "قرار الفكرة", hypothesis: "اختبار ربط القرار بالفكرة", budgetSAR: 50000, horizonDays: 30, study: completeStudy });
     readySpendForDecision(idea.approvalId!);
     decideApproval(idea.approvalId!, status, "المالك"); syncIdeasWithApprovals();
     expect(listIdeas()[0].status).toBe(status);
@@ -101,16 +102,17 @@ describe("the daily idea generator (C-038): a proposal at budget 0, Majed first,
     expect(regulatoryReviewCleared(idea)).toBe(false);
     expect(listApprovals()).toHaveLength(0);
   });
-  it("clearance is Majed's alone and counts only when cleared", () => {
+  it("partial and undocumented reviews do not clear a proposal", () => {
     const base = { source: "TEAM" as const };
-    expect(regulatoryReviewCleared({ ...base, aggregate: { verdict: "APPROVE", confidence: 1, summary: "", regulatoryReview: { required: true, by: "majed", status: "CLEARED" } } })).toBe(true);
+    expect(regulatoryReviewCleared({ ...base, aggregate: { verdict: "APPROVE", confidence: 1, summary: "", regulatoryReview: { required: true, by: "majed", status: "CLEARED" } } })).toBe(false);
     expect(regulatoryReviewCleared({ ...base, aggregate: { verdict: "APPROVE", confidence: 1, summary: "", regulatoryReview: { required: true, by: "majed", status: "BLOCKED" } } })).toBe(false);
     expect(regulatoryReviewCleared({ ...base, aggregate: { verdict: "APPROVE", confidence: 1, summary: "", regulatoryReview: { required: true, by: "majed", status: "PENDING" } } })).toBe(false);
-    expect(regulatoryReviewCleared({ source: "OWNER" })).toBe(true);
+    expect(regulatoryReviewCleared({ source: "OWNER" })).toBe(false);
   });
-  it("an idea the owner submits himself keeps his budget and his path", () => {
+  it("an idea the owner submits himself keeps his budget but waits for the same reviews", () => {
     const idea = submitIdea({ title: "فكرة المالك", hypothesis: "فرضية من المالك نفسه", budgetSAR: 12000, horizonDays: 30, study: completeStudy });
     expect(idea.budgetSAR).toBe(12000);
-    expect(idea.status).toBe("PENDING_APPROVAL");
+    expect(idea.status).toBe("UNDER_STUDY");
+    expect(listApprovals()).toHaveLength(0);
   });
 });

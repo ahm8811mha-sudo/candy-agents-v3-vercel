@@ -1,7 +1,8 @@
+import { reviewedIdea } from "./fixtures/reviewedIdea";
 import { completeStudy } from "./fixtures/idea-study";
 import { describe, it, expect, beforeEach } from "vitest";
 import { getLearningSnapshot } from "../lib/company/learning";
-import { submitIdea, _clearIdeas } from "../lib/company/ideas";
+import { _clearIdeas } from "../lib/company/ideas";
 import { listApprovals, decideApproval, _clearApprovals } from "../lib/approvals";
 import { readySpendForDecision } from "./fixtures/readySpend";
 
@@ -20,7 +21,7 @@ describe("self-improvement loop", () => {
   });
 
   it("starts neutral with no completed decisions", () => {
-    submitIdea({ study: completeStudy, title: "ف", hypothesis: "ف", budgetSAR: 10_000, horizonDays: 30 });
+    reviewedIdea({ study: completeStudy, title: "ف", hypothesis: "ف", budgetSAR: 10_000, horizonDays: 30 });
     const snap = getLearningSnapshot();
     expect(snap.decisionsAnalyzed).toBe(0);
     expect(snap.confidenceThreshold).toBe(0.6);
@@ -28,9 +29,9 @@ describe("self-improvement loop", () => {
   });
 
   it("counts approvals and rejections from the owner's outcomes", () => {
-    submitIdea({ study: completeStudy, title: "أ", hypothesis: "ف", budgetSAR: 10_000, horizonDays: 30 });
+    reviewedIdea({ study: completeStudy, title: "أ", hypothesis: "ف", budgetSAR: 10_000, horizonDays: 30 });
     decideLatestIdea("APPROVED");
-    submitIdea({ study: completeStudy, title: "ب", hypothesis: "ف", budgetSAR: 12_000, horizonDays: 30 });
+    reviewedIdea({ study: completeStudy, title: "ب", hypothesis: "ف", budgetSAR: 12_000, horizonDays: 30 });
     decideLatestIdea("REJECTED");
     const snap = getLearningSnapshot();
     expect(snap.decisionsAnalyzed).toBe(2);
@@ -41,7 +42,7 @@ describe("self-improvement loop", () => {
 
   it("raises the confidence bar when the owner rejects most ideas", () => {
     for (let i = 0; i < 4; i++) {
-      submitIdea({ study: completeStudy, title: `ر${i}`, hypothesis: "ف", budgetSAR: 10_000 + i, horizonDays: 30 });
+      reviewedIdea({ study: completeStudy, title: `ر${i}`, hypothesis: "ف", budgetSAR: 10_000 + i, horizonDays: 30 });
       decideLatestIdea("REJECTED");
     }
     const snap = getLearningSnapshot();
@@ -52,7 +53,7 @@ describe("self-improvement loop", () => {
 
   it("relaxes the bar when the owner approves most ideas", () => {
     for (let i = 0; i < 4; i++) {
-      submitIdea({ study: completeStudy, title: `ق${i}`, hypothesis: "ف", budgetSAR: 10_000 + i, horizonDays: 30 });
+      reviewedIdea({ study: completeStudy, title: `ق${i}`, hypothesis: "ف", budgetSAR: 10_000 + i, horizonDays: 30 });
       decideLatestIdea("APPROVED");
     }
     const snap = getLearningSnapshot();
@@ -62,7 +63,7 @@ describe("self-improvement loop", () => {
 
   it("keeps the threshold within safe bounds", () => {
     for (let i = 0; i < 6; i++) {
-      submitIdea({ study: completeStudy, title: `س${i}`, hypothesis: "ف", budgetSAR: 10_000 + i, horizonDays: 30 });
+      reviewedIdea({ study: completeStudy, title: `س${i}`, hypothesis: "ف", budgetSAR: 10_000 + i, horizonDays: 30 });
       decideLatestIdea("REJECTED");
     }
     const snap = getLearningSnapshot();
@@ -71,7 +72,7 @@ describe("self-improvement loop", () => {
   });
 
   it("measures per-agent alignment with owner outcomes", () => {
-    submitIdea({ study: completeStudy, title: "محاذاة", hypothesis: "ف", budgetSAR: 10_000, horizonDays: 30 });
+    reviewedIdea({ study: completeStudy, title: "محاذاة", hypothesis: "ف", budgetSAR: 10_000, horizonDays: 30 });
     decideLatestIdea("APPROVED");
     const snap = getLearningSnapshot();
     expect(snap.agentAccuracy.length).toBeGreaterThan(0);

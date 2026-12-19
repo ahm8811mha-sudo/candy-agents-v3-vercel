@@ -169,7 +169,7 @@ export const COMPANY_AGENTS: CompanyAgent[] = [
     rank: "FUNCTIONAL",
     department: "الحوكمة",
     href: "/inbox",
-    responsibilities: ["فحص الحوكمة لكل مذكرة صرف بالتوازي مع المالية", "الإيقاف بسبب مصنّف من قائمة ثابتة", "سجل التدقيق", "مستقل: يتبع رئيس مجلس الإدارة، ولا يلغي إيقافه إلا هو"],
+    responsibilities: ["فحص الحوكمة لكل مذكرة صرف بعد مراجعة المالية", "الإيقاف بسبب مصنّف من قائمة ثابتة", "سجل التدقيق", "مستقل: يتبع رئيس مجلس الإدارة، ولا يلغي إيقافه إلا هو"],
     authorityLimitSAR: 0,
     sector: "governance",
     reportsTo: "owner",

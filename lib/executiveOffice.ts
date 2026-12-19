@@ -259,6 +259,7 @@ export async function runExecutiveRequest(request: string) {
 
 export async function runExecutiveRadar() {
   const result = await runOpportunityRadar("CEO_OFFICE");
+  if (result.skipped) return result;
   await createExecutiveCalendarEvent({
     title: "CEO review for latest opportunity radar",
     eventType: "OPPORTUNITY_REVIEW",

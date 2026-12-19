@@ -8,10 +8,10 @@ import type { CounterItem } from "@/lib/company/counterItems";
 type File = {
   item: CounterItem; detail: string; approvalStatus: string; preparedBy: string;
   decidedAt: string | null; decisionNote: string | null;
-  memo: { options: string; expectedReturn: string; risks: string } | null;
+  memo: { background?: string; impactDate?: string; amountSource?: string; amountBasis?: string; options: string; expectedReturn: string; risks: string } | null;
   reviews: Array<{ stage: string; stageName: string; result: string; note: string; by: string; byName: string; at: string }>;
   archived: { reason: string; at: string } | null;
-  position: { stage: string; holder: string | null; holderName: string; since: string; slaHours: number; overdueHours: number; escalations: number; nextStep: string } | null;
+  position: { stage: string; holder: string | null; holderName: string; since: string; slaHours: number | null; overdueHours: number; escalations: number; nextStep: string } | null;
   decision: { actionable: boolean; canApprove: boolean; stopped: { label: string; reason: string; note: string } | null };
   options?: Option[];
   consultations?: Array<{ result: string; note: string; by: string; byName: string; at: string }>;
@@ -128,8 +128,11 @@ export default function SpendFile({ id }: { id: string }) {
           <div><dt>منذ</dt><dd>{fmt(pos.since)}</dd></div>
           <div><dt>الخطوة التالية</dt><dd>{pos.nextStep}</dd></div>
           {pos.overdueHours ? <div><dt>التأخير</dt><dd className="ov-late">متأخر {pos.overdueHours} ساعة (المهلة {pos.slaHours} ساعة){pos.escalations ? ` · صُعّد ${pos.escalations} مرة لسلطان` : " · يُصعَّد تلقائياً لسلطان"}</dd></div> : null}
-        </dl>{!data.decision.actionable ? <p className="ov-muted">يصلك الطلب في مكتبي للقرار فور اكتمال المراجعات: القسم، ثم عبدالرحمن وحارس، ثم توصية سلطان.</p> : null}</section> : null}
+        </dl>{!data.decision.actionable ? <p className="ov-muted">يصلك الطلب في مكتبي للقرار فور اكتمال المراجعات: القسم، ثم عبدالرحمن، ثم حارس، ثم توصية سلطان.</p> : null}</section> : null}
       {data.memo && (data.memo.options || data.memo.expectedReturn || data.memo.risks) ? <section className="ov-section"><h2>مذكرة القسم</h2><dl className="command-facts">
+        {data.memo.background && <div><dt>الخلفية</dt><dd>{data.memo.background}</dd></div>}
+        {data.memo.amountSource && <div><dt>مصدر المبلغ</dt><dd>{data.memo.amountBasis} · {data.memo.amountSource}</dd></div>}
+        {data.memo.impactDate && <div><dt>تاريخ أثر الانتظار</dt><dd>{data.memo.impactDate}</dd></div>}
         {data.memo.options ? <div><dt>الخيارات</dt><dd>{data.memo.options}</dd></div> : null}
         {data.memo.expectedReturn ? <div><dt>العائد المتوقع</dt><dd>{data.memo.expectedReturn}</dd></div> : null}
         {data.memo.risks ? <div><dt>المخاطر</dt><dd>{data.memo.risks}</dd></div> : null}

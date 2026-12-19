@@ -1,8 +1,7 @@
 /**
  * Every open spend request with who holds it and for how long: the list the
  * dispatcher routine walks (GET /api/bridge/chairman/digest?view=spend).
- * "Stuck" = idle in a reviewer's stage past the SLA, or waiting on the
- * Chairman longer than the same SLA. Read-only.
+ * "Stuck" = idle in a reviewer's stage past the SLA. Owner decisions are exempt. Read-only.
  */
 import { personName } from "./counterItems";
 import {
@@ -23,7 +22,7 @@ export type SpendQueueItem = {
   ageHours: number;
   stageSince: string;
   stageAgeHours: number;
-  slaHours: number;
+  slaHours: number | null;
   stuck: boolean;
   overdueHours: number;
   returned: boolean;
@@ -46,7 +45,6 @@ export function buildSpendQueue(approvals: ApprovalLike[], now = new Date()): Sp
     const stageSince = spendStageSince(item as never);
     const stageAgeHours = hoursBetween(stageSince, now);
     const overdue = spendOverdue(item as never, now);
-    const ownerLate = chain.stage === "owner" && !returned && stageAgeHours >= SPEND_STAGE_SLA_HOURS;
     const createdAt = item.createdAt || stageSince;
     return {
       id: item.id,
@@ -59,9 +57,9 @@ export function buildSpendQueue(approvals: ApprovalLike[], now = new Date()): Sp
       ageHours: hoursBetween(createdAt, now),
       stageSince,
       stageAgeHours,
-      slaHours: SPEND_STAGE_SLA_HOURS,
-      stuck: Boolean(overdue) || ownerLate,
-      overdueHours: overdue ? Math.max(0, overdue.hours - SPEND_STAGE_SLA_HOURS) : ownerLate ? stageAgeHours - SPEND_STAGE_SLA_HOURS : 0,
+      slaHours: holder === "owner" || returned ? null : SPEND_STAGE_SLA_HOURS,
+      stuck: Boolean(overdue),
+      overdueHours: overdue ? Math.max(0, overdue.hours - SPEND_STAGE_SLA_HOURS) : 0,
       returned,
       escalations: chain.escalation?.count || 0,
       lastEscalatedAt: chain.escalation?.at || null,

@@ -12,6 +12,9 @@ export const ideaStudySchema = z.object({
   evidenceSource: z.string().trim().max(1000).optional(),
   executionOwner: z.string().trim().max(160).optional(),
   successMetric: z.string().trim().max(500).optional(),
+  stopCondition: z.string().trim().max(500).optional(),
+  stopOwner: z.string().trim().max(160).optional(),
+  reviewDate: z.union([z.iso.date(), z.literal("")]).optional(),
   risks: z.string().trim().max(2000).optional(),
 });
 
@@ -54,6 +57,9 @@ export function assessIdea(
   if (!input.evidenceSource?.trim()) missing.push("مرجع البيانات أو وصف مصدرها");
   if (!input.executionOwner?.trim()) missing.push("مسؤول التنفيذ");
   if (!input.successMetric?.trim()) missing.push("مؤشر نجاح قابل للقياس");
+  if (!input.stopCondition?.trim()) missing.push("شرط محدد لإيقاف التجربة");
+  if (!input.stopOwner?.trim()) missing.push("صاحب قرار الإيقاف");
+  if (!input.reviewDate || !z.iso.date().safeParse(input.reviewDate).success) missing.push("تاريخ مراجعة التجربة");
   if (!input.risks?.trim()) missing.push("المخاطر وحدود التجربة");
 
   let projections: IdeaAssessment["projections"] = null;
@@ -86,7 +92,7 @@ export function assessIdea(
     basis,
     assessedAt: now.toISOString(),
     input,
-    coverage: Math.round(((6 - missing.length) / 6) * 100),
+    coverage: Math.round(((9 - missing.length) / 9) * 100),
     missing,
     readyForDecision,
     verdict,

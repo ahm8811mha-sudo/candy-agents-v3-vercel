@@ -7,6 +7,7 @@
  * Approval is a separate function that takes the owner's name from the
  * authenticated session; the bridge route has no way to reach it.
  */
+import { policySchedule } from "./policySchedule";
 import { z } from "zod";
 import { employeeName, isEmployee, MEETING_CHAIR, RuleError, type OpResult, type Unapplied } from "./meetings";
 import { isPolicyDepartment, policyIdFor, POLICY_DEPARTMENTS } from "./policyDepartments";
@@ -71,8 +72,8 @@ export async function runPolicyAction(deps: PolicyDeps, actor: string, action: P
     const row: Policy = {
       id, tenantId: tenant, department: data.department, departmentName: POLICY_DEPARTMENTS[data.department], title: data.title, status: "DRAFT",
       version, approvedVersion: existing?.approvedVersion ?? null, content: data.content, meetingId: data.meetingId || existing?.meetingId || null, author: actor,
-      reviewedBy: null, reviewedAt: null, submittedBy: null, submittedAt: null, approvedBy: existing?.status === "APPROVED" ? existing.approvedBy : null,
-      approvedAt: existing?.status === "APPROVED" ? existing.approvedAt : null, chairmanNote: null, createdAt: existing?.createdAt || iso, updatedAt: iso,
+      reviewedBy: null, reviewedAt: null, submittedBy: null, submittedAt: null, approvedBy: existing?.approvedBy ?? null,
+      approvedAt: existing?.approvedAt ?? null, chairmanNote: null, createdAt: existing?.createdAt || iso, updatedAt: iso,
     };
     const versionRow: PolicyVersion = { id: newId("pv"), tenantId: tenant, policyId: id, version, title: data.title, content: data.content, author: actor, note: data.note || null, meetingId: row.meetingId, createdAt: iso };
     if (!dryRun) { await store.savePolicy(row); await store.addVersion(versionRow); }
@@ -128,7 +129,7 @@ export async function policyList(store: MeetingsStore, tenant: string) {
   const rows = await store.listPolicies(tenant);
   return Object.entries(POLICY_DEPARTMENTS).map(([department, departmentName]) => {
     const row = rows.find((p) => p.department === department);
-    return row ? { ...row, content: undefined, exists: true, awaitingChairman: row.status === "REVIEWED" && Boolean(row.submittedAt), authorName: employeeName(row.author) } : { department, departmentName, exists: false, id: policyIdFor(tenant, department) };
+    return row ? { ...row, schedule: policySchedule(row), content: undefined, exists: true, awaitingChairman: row.status === "REVIEWED" && Boolean(row.submittedAt), authorName: employeeName(row.author) } : { department, departmentName, exists: false, id: policyIdFor(tenant, department) };
   });
 }
 

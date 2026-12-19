@@ -31,6 +31,7 @@ describe("decision desk", () => {
     const item = createApproval({ type: "BUDGET", title: "طلب سيوقفه حارس", detail: "d", amount: 42000 });
     let state = readSpendChain(item)!;
     state = advanceSpendChain(state, state.preparingAgentId === "department" ? "fahad" : state.preparingAgentId, { action: "submit_department", subject: "طلب سيوقفه حارس", options: "بديلان", expectedReturn: "عائد", risks: "مخاطر" });
+    state = advanceSpendChain(state, "abdulrahman", { action: "finance_review", result: "موافق", note: "مراجعة مالية مكتملة." });
     state = advanceSpendChain(state, "hares", { action: "governance_review", result: "موقوف", note: "يتجاوز حدود الصلاحية المعتمدة.", reasonCode: "authority" });
     writeApproval({ ...listApprovals().find((row) => row.id === item.id)!, metadata: { ...item.metadata, spendChain: state } });
     const desk = buildDecisionDesk(NOW);

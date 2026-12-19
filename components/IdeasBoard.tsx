@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import Link from "next/link";
 import { Plus, RefreshCw, ArrowUpLeft, ArrowLeft, Search, X, FileText, Check, Loader2 } from "lucide-react";
 import type { Idea, IdeaStatus } from "@/lib/company/ideas";
+import { opportunityStage } from "@/lib/company/opportunityPolicy";
 import type { IdeaStudyInput } from "@/lib/company/ideaAssessment";
 
 const statusLabels: Record<IdeaStatus, string> = { UNDER_STUDY: "قيد الدراسة", PENDING_APPROVAL: "بانتظار القرار", APPROVED: "معتمدة", REJECTED: "مرفوضة", CANCELLED: "ملغاة (أرشيف)" };
@@ -11,7 +12,9 @@ const filters: Array<{ value: IdeaStatus | "ALL"; label: string }> = [{ value: "
 const number = new Intl.NumberFormat("ar-SA-u-nu-latn", { maximumFractionDigits: 2 });
 const money = (n: number) => number.format(n) + " ر.س";
 const numericFields = [["expectedUnits", "الكمية المتوقعة"], ["unitPriceSAR", "سعر بيع الوحدة · ر.س"], ["unitCostSAR", "تكلفة الوحدة · ر.س"], ["fixedCostSAR", "التكاليف الثابتة · ر.س"]] as const;
-const textFields = [["demandEvidence", "دليل الطلب أو الحاجة", "ما الدليل المتوفر؟ صف الاختبار أو بيانات المبيعات أو الحاجة التشغيلية.", 3000], ["evidenceSource", "مرجع الدليل", "رابط، رقم تقرير، أو وصف مصدر البيانات وتاريخه.", 1000], ["executionOwner", "مسؤول التنفيذ", "اسم المسؤول أو دوره", 160], ["successMetric", "مؤشر النجاح", "نتيجة قابلة للقياس ضمن مدة التجربة", 500], ["risks", "المخاطر وحدود التجربة", "متى نوقف التجربة؟ وما الخسارة المقبولة؟", 2000]] as const;
+const textFields = [["demandEvidence", "دليل الطلب أو الحاجة", "ما الدليل المتوفر؟ صف الاختبار أو بيانات المبيعات أو الحاجة التشغيلية.", 3000], ["evidenceSource", "مرجع الدليل", "رابط، رقم تقرير، أو وصف مصدر البيانات وتاريخه.", 1000], ["executionOwner", "مسؤول التنفيذ", "اسم المسؤول أو دوره", 160], ["successMetric", "مؤشر النجاح", "نتيجة قابلة للقياس ضمن مدة التجربة", 500], ["risks", "المخاطر", "ما المخاطر المتوقعة؟", 2000],
+  ["stopCondition", "شرط الإيقاف", "مثال، تجاوز تكلفة اكتساب العميل للسقف المحدد", 500],
+  ["stopOwner", "صاحب قرار الإيقاف", "اسم المسؤول أو دوره", 160]] as const;
 
 function StudyEditor({ idea, busy, onSave }: { idea: Idea; busy: boolean; onSave: (study: IdeaStudyInput, budget: number) => Promise<boolean> }) {
   const input = idea.aggregate?.assessment?.input || {};
@@ -22,17 +25,19 @@ function StudyEditor({ idea, busy, onSave }: { idea: Idea; busy: boolean; onSave
     const study: IdeaStudyInput = { kind, expectedOutcome: String(form.get("expectedOutcome") || "") };
     for (const [key] of numericFields) { const value = String(form.get(key) || "").trim(); if (value) study[key] = Number(value); }
     for (const [key] of textFields) study[key] = String(form.get(key) || "").trim();
+    study.reviewDate = String(form.get("reviewDate") || "");
     await onSave(study, Number(form.get("budget")));
   }
   return <form className="study-form" onSubmit={submit}>
     <div className="section-caption">افتراضات الدراسة / يمكن حفظها جزئياً</div>
     <p className="workspace-footnote">أدخل ما تعرفه واترك المجهول فارغاً. الصفر يعني تكلفة أو كمية صفرية، وليس معلومة مفقودة.</p>
-    <label className="field-label">سقف ميزانية التجربة · ر.س<input className="input" name="budget" type="number" min="0" max="1000000000" step="any" required defaultValue={idea.budgetSAR} /></label>
+    <label className="field-label">سقف ميزانية التجربة · ر.س<input className="input" name="budget" type="number" min="0" max="1000000000" step="any" readOnly={idea.source === "TEAM"} required defaultValue={idea.budgetSAR} /></label>
     <label className="field-label">نوع الدراسة<select className="input" value={kind} onChange={(event) => setKind(event.target.value as typeof kind)}><option value="COMMERCIAL">فرصة تجارية: اختبار مبيعات وتكاليف</option><option value="OPERATIONAL">تحسين تشغيلي: اختبار أثر على العمل</option></select></label>
     {kind === "OPERATIONAL" ? <label className="field-label">الأثر التشغيلي المتوقع<textarea className="input" name="expectedOutcome" maxLength={1000} rows={3} defaultValue={input.expectedOutcome || ""} placeholder="مثال: تقليص مدة تجهيز الطلب من يومين إلى يوم، عبر اختبار على 10 طلبات." /></label> : null}
     {kind === "COMMERCIAL" ? <fieldset><legend>01 / النموذج المالي</legend><div className="study-grid">{numericFields.map(([key, label]) => <label className="field-label" key={key}>{label}<input className="input" name={key} type="number" inputMode="decimal" min="0" max="1000000000" step="any" defaultValue={input[key] ?? ""} placeholder="غير محدد" /></label>)}</div></fieldset> : null}
     <fieldset><legend>{kind === "COMMERCIAL" ? "02" : "01"} / الأدلة والمسؤولية</legend>{textFields.map(([key, label, placeholder, maxLength]) => <label className="field-label" key={key}>{label}{key === "demandEvidence" || key === "risks" ? <textarea className="input" name={key} rows={3} maxLength={maxLength} defaultValue={input[key] || ""} placeholder={placeholder} /> : <input className="input" name={key} maxLength={maxLength} defaultValue={input[key] || ""} placeholder={placeholder} />}</label>)}</fieldset>
-    <div className="study-save"><button className="primary-btn" disabled={busy} type="submit">{busy ? <Loader2 size={16} className="spin" /> : <Check size={16} />} حفظ الدراسة وإعادة التقييم</button><small>تُرسل للاعتماد عند اكتمال المدخلات والميزانية. لا يتم صرف أي مبلغ.</small></div>
+    <label className="field-label">تاريخ مراجعة التجربة<input className="input" name="reviewDate" type="date" defaultValue={input.reviewDate || ""} /></label>
+    <div className="study-save"><button className="primary-btn" disabled={busy} type="submit">{busy ? <Loader2 size={16} className="spin" /> : <Check size={16} />} حفظ الدراسة وإعادة التقييم</button><small>تمر الفرصة المكتملة بالفحص النظامي ثم الحوكمة قبل رفعها للاعتماد.</small></div>
   </form>;
 }
 
@@ -106,7 +111,13 @@ export default function IdeasBoard() {
       <div className="idea-facts"><div><small>سقف الميزانية</small><strong>{money(selected.budgetSAR)}</strong></div><div><small>اكتمال المدخلات</small><strong>{assessment ? assessment.coverage + "٪" : "غير مقاس"}</strong></div><div><small>صاحب الصلاحية</small><strong>{selected.tierLabel}</strong></div></div>
       <p className="workspace-footnote">اكتمال المدخلات ليس احتمالاً للنجاح، والمصادر المدخلة لم يتحقق منها النظام مستقلاً.</p>
       {!assessment ? <div className="workspace-notice">هذه دراسة سابقة. أضف البيانات والمصادر لإعادة تقييمها قبل الاعتماد.</div> : assessment.missing.length ? <div className="study-gaps"><strong>قبل القرار، نحتاج:</strong><ul>{assessment.missing.map((item) => <li key={item}>{item}</li>)}</ul></div> : <div className="workspace-notice"><Check size={18} /><span>{selected.aggregate?.summary}</span></div>}
-      <div className="dossier-actions">{!terminal ? <button className="primary-btn" onClick={() => setEditing(!editing)} aria-expanded={editing}>{editing ? "إغلاق محرر الدراسة" : assessment?.readyForDecision ? "مراجعة المدخلات" : "استكمال الدراسة"}<ArrowLeft size={16} /></button> : null}
+      {!terminal && assessment?.readyForDecision ? <section className="study-gaps" aria-label="مسار المراجعة">
+        <strong>{{ study:"استكمل شرط الإيقاف والمسؤول وتاريخ المراجعة", majed:"بانتظار فحص ماجد النظامي", hares:"بانتظار مراجعة حارس", blocked:"موقوفة حتى تعديل الدراسة وإعادة الفحص", ready:"اكتملت المراجعات المطلوبة" }[opportunityStage(selected)]}</strong>
+        {selected.aggregate?.regulatoryReview?.note && <p>ماجد · {{CLEARED:"أخضر",CLEARED_WITH_CONDITIONS:"أصفر",BLOCKED:"أحمر",PENDING:"قيد الفحص"}[selected.aggregate.regulatoryReview.status]} · {selected.aggregate.regulatoryReview.note}</p>}
+        {selected.aggregate?.governanceReview && <p>حارس · {selected.aggregate.governanceReview.note}</p>}
+        {assessment.input.stopCondition && <p>يتولى {assessment.input.stopOwner} الإيقاف عند تحقق الشرط «{assessment.input.stopCondition}». موعد المراجعة {assessment.input.reviewDate}</p>}
+      </section> : null}
+      <div className="dossier-actions">{!terminal && selected.status !== "PENDING_APPROVAL" ? <button className="primary-btn" onClick={() => setEditing(!editing)} aria-expanded={editing}>{editing ? "إغلاق محرر الدراسة" : assessment?.readyForDecision ? "مراجعة المدخلات" : "استكمال الدراسة"}<ArrowLeft size={16} /></button> : null}
         {selected.status === "PENDING_APPROVAL" && assessment?.readyForDecision ? <Link className="secondary-btn" href={"/inbox?decision=" + encodeURIComponent(selected.approvalId || "")}>فتح طلب الاعتماد <ArrowUpLeft size={16} /></Link> : null}
         {selected.status === "APPROVED" ? selected.executedProjectId ? <Link className="primary-btn" href={"/projects?project=" + selected.executedProjectId}>فتح المشروع <ArrowUpLeft size={16} /></Link> : <button className="primary-btn" disabled={busy} onClick={() => void mutate({ action: "execute", ideaId: selected.id }, "تم حفظ المشروع واستكمال طلبات تمويله.")}>تحويل إلى مشروع / استكمال المحاولة</button> : null}
       </div>

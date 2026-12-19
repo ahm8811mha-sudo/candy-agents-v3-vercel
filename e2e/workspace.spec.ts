@@ -52,7 +52,10 @@ test("owner can open a draft, save an operational study, and reach its decision"
   await page.getByLabel("مرجع الدليل", { exact: true }).fill("سجل تجريبي رقم 14 بتاريخ الاختبار");
   await page.getByLabel("مسؤول التنفيذ", { exact: true }).fill("مسؤول التشغيل");
   await page.getByLabel("مؤشر النجاح", { exact: true }).fill("تجهيز عشرة طلبات خلال يوم واحد");
-  await page.getByLabel("المخاطر وحدود التجربة", { exact: true }).fill("إيقاف التجربة إذا زادت أخطاء تجهيز الطلبات");
+  await page.getByLabel("شرط الإيقاف", { exact: true }).fill("ثلاثة أخطاء في العينة");
+  await page.getByLabel("صاحب قرار الإيقاف", { exact: true }).fill("مسؤول التشغيل");
+  await page.getByLabel("تاريخ مراجعة التجربة", { exact: true }).fill("2030-04-01");
+  await page.getByLabel("المخاطر", { exact: true }).fill("إيقاف التجربة إذا زادت أخطاء تجهيز الطلبات");
   await page.getByRole("button", { name: "حفظ الدراسة وإعادة التقييم" }).click();
   await expect(page.getByRole("link", { name: "فتح طلب الاعتماد" })).toHaveAttribute("href", "/inbox?decision=fixture-approval");
   await expect(page.getByText("اكتمال المدخلات ليس احتمالاً للنجاح", { exact: false })).toBeVisible();
@@ -64,4 +67,23 @@ test("failed data reads stay distinct from an empty company", async ({ page }) =
   await page.goto("/ideas");
   await expect(page.getByRole("alert").filter({ hasText: "تعذر الاتصال بقاعدة البيانات" })).toBeVisible();
   await expect(page.getByText("مساحة للأفكار التي تستحق الدراسة.")).toHaveCount(0);
+});
+
+test("policy follow-up distinguishes the approved version from an amendment",async({page})=>{
+  const policy = { id:"test-policy", department:"general", departmentName:"الإدارة", title:"اختبار دورة السياسة",
+    status:"DRAFT", version:3, approvedVersion:2, content:"نص مقترح للاختبار", exists:true,
+    schedule:{ state:"scheduled", due:"2030-04-01", trigger:"تعديل تنظيمي" } };
+  await page.route("**/api/company/policies",r=>r.fulfill({json:{ok:true, policies:[policy,{...policy,department:"it",departmentName:"التقنية",id:"changed",schedule:{state:"changed"}}]}}));
+  await page.route("**/api/company/policies/test-policy",r=>r.fulfill({json:{ok:true, policy, versions:[], effective:{version:2,content:"نص نافذ للاختبار"}}}));
+  await page.goto("/policies");
+  const filter=page.getByRole("checkbox",{name:/عرض ما يحتاج متابعة/});
+  await expect(page.getByText(/2030-04-01/)).toBeVisible();
+  await filter.check();
+  await expect(page.getByText(/2030-04-01/)).toHaveCount(0);
+  await expect(page.getByText(/تغيّر الإصدار المعتمد/)).toBeVisible();
+  await filter.uncheck();
+  await page.getByText(/2030-04-01/).click();
+  await expect(page.getByText("نص نافذ للاختبار")).toBeVisible();
+  await expect(page.getByText("نص مقترح للاختبار")).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });
