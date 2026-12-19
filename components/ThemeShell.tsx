@@ -3,13 +3,13 @@
 import type { ReactNode } from "react";
 
 /**
- * Unified Orvanta identity (teal-black drawn from the brand mark) applied
- * app-wide — the facade and every section behind it share one world.
+ * Unified Orvanta wrapper. Theme mode ("light" | "dark") lives on
+ * document.documentElement[data-theme] and .dark so Spatial Light &
+ * VisionOS Dark apply seamlessly across public and office surfaces.
  */
 export default function ThemeShell({ children }: { children: ReactNode }) {
-
   return (
-    <div data-theme="orvanta" className="app-shell">
+    <div data-brand="orvanta" className="app-shell">
       <div className="app-view">
         {children}
       </div>

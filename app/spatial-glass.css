@@ -1,0 +1,412 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
+
+:root {
+  --font-ar: "Cairo", "Noto Sans Arabic", system-ui, -apple-system, sans-serif;
+  --font-num: "Sora", "Cairo", sans-serif;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-ar);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    background-color: var(--ov-canvas);
+    color: var(--ov-text);
+    transition: background-color 220ms ease, color 220ms ease;
+  }
+}
+
+.font-num {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Spatial Light Glass Surfaces ─────────────────────────────────────── */
+.glass-light {
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.76) 0%, rgba(244, 248, 253, 0.62) 100%);
+  backdrop-filter: blur(28px) saturate(165%);
+  -webkit-backdrop-filter: blur(28px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    0 24px 60px -18px rgba(15, 23, 42, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.04);
+}
+
+.glass-light-card {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.86) 0%, rgba(255, 255, 255, 0.68) 100%);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.90);
+  box-shadow:
+    0 12px 32px -12px rgba(15, 23, 42, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+.glass-dark-accent {
+  background: linear-gradient(155deg, rgba(18, 23, 33, 0.90) 0%, rgba(10, 14, 22, 0.95) 100%);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow:
+    0 18px 40px -14px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+/* ── VisionOS Dark Glass Surfaces ─────────────────────────────────────── */
+.vision-window {
+  background: linear-gradient(150deg, rgba(32, 37, 47, 0.72) 0%, rgba(18, 22, 30, 0.80) 100%);
+  backdrop-filter: blur(36px) saturate(165%);
+  -webkit-backdrop-filter: blur(36px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow:
+    0 36px 90px -20px rgba(0, 0, 0, 0.75),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.vision-card {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.04) 100%);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow:
+    0 14px 34px -14px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+.vision-pill {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.07) 100%);
+  backdrop-filter: blur(26px) saturate(160%);
+  -webkit-backdrop-filter: blur(26px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    0 16px 36px -12px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.glow-cta-light {
+  background: linear-gradient(135deg, #2563eb 0%, #3b82f6 50%, #60a5fa 100%);
+  box-shadow: 0 12px 28px -8px rgba(37, 99, 235, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+.glow-cta-cyan {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.28) 0%, rgba(45, 212, 191, 0.30) 100%);
+  border: 1px solid rgba(125, 211, 252, 0.55);
+  box-shadow:
+    0 0 34px rgba(45, 212, 191, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+/* ── Unified Spatial Glass Overrides for Legacy Office Pages ─────────── */
+/* Ensures all 40+ existing secondary pages render crisply in BOTH Light & Dark */
+.spatial-office-content .workspace,
+.spatial-office-content main {
+  background: transparent !important;
+  color: var(--ov-text);
+}
+
+.spatial-office-content .workspace-section,
+.spatial-office-content .priority-dossier,
+.spatial-office-content .ov-card,
+.spatial-office-content .project-brief,
+.spatial-office-content .work-register-row,
+.spatial-office-content .ov-counter,
+.spatial-office-content .card,
+.spatial-office-content .panel {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.86) 0%, rgba(255, 255, 255, 0.68) 100%) !important;
+  border: 1px solid rgba(15, 23, 42, 0.08) !important;
+  border-radius: 20px !important;
+  box-shadow: 0 10px 28px -14px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.95) !important;
+  color: #0f172a !important;
+}
+
+.dark .spatial-office-content .workspace-section,
+.dark .spatial-office-content .priority-dossier,
+.dark .spatial-office-content .ov-card,
+.dark .spatial-office-content .project-brief,
+.dark .spatial-office-content .work-register-row,
+.dark .spatial-office-content .ov-counter,
+.dark .spatial-office-content .card,
+.dark .spatial-office-content .panel,
+[data-theme="dark"] .spatial-office-content .workspace-section,
+[data-theme="dark"] .spatial-office-content .priority-dossier,
+[data-theme="dark"] .spatial-office-content .ov-card,
+[data-theme="dark"] .spatial-office-content .project-brief,
+[data-theme="dark"] .spatial-office-content .work-register-row,
+[data-theme="dark"] .spatial-office-content .ov-counter,
+[data-theme="dark"] .spatial-office-content .card,
+[data-theme="dark"] .spatial-office-content .panel {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.03) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.13) !important;
+  box-shadow: 0 14px 32px -14px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+  color: #f1f5f9 !important;
+}
+
+.dark .spatial-office-content h1,
+.dark .spatial-office-content h2,
+.dark .spatial-office-content h3,
+.dark .spatial-office-content h4,
+.dark .spatial-office-content strong,
+[data-theme="dark"] .spatial-office-content h1,
+[data-theme="dark"] .spatial-office-content h2,
+[data-theme="dark"] .spatial-office-content h3,
+[data-theme="dark"] .spatial-office-content h4,
+[data-theme="dark"] .spatial-office-content strong {
+  color: #f8fafc;
+}
+
+.dark .spatial-office-content p,
+.dark .spatial-office-content small,
+.dark .spatial-office-content label,
+.dark .spatial-office-content dt,
+.dark .spatial-office-content th,
+[data-theme="dark"] .spatial-office-content p,
+[data-theme="dark"] .spatial-office-content small,
+[data-theme="dark"] .spatial-office-content label,
+[data-theme="dark"] .spatial-office-content dt,
+[data-theme="dark"] .spatial-office-content th {
+  color: #cbd5e1;
+}
+
+.dark .spatial-office-content input,
+.dark .spatial-office-content textarea,
+.dark .spatial-office-content select,
+[data-theme="dark"] .spatial-office-content input,
+[data-theme="dark"] .spatial-office-content textarea,
+[data-theme="dark"] .spatial-office-content select {
+  background: rgba(15, 23, 42, 0.65) !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
+  color: #f8fafc !important;
+}
+
+.dark .spatial-office-content .primary-btn,
+[data-theme="dark"] .spatial-office-content .primary-btn {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.28) 0%, rgba(45, 212, 191, 0.32) 100%) !important;
+  border: 1px solid rgba(125, 211, 252, 0.55) !important;
+  color: #ffffff !important;
+}
+
+.dark .spatial-office-content table,
+.dark .spatial-office-content td,
+.dark .spatial-office-content tr,
+[data-theme="dark"] .spatial-office-content table,
+[data-theme="dark"] .spatial-office-content td,
+[data-theme="dark"] .spatial-office-content tr {
+  border-color: rgba(255, 255, 255, 0.10) !important;
+  color: #e2e8f0;
+}
+
+.dark .spatial-office-content .ov-tag,
+[data-theme="dark"] .spatial-office-content .ov-tag {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.3);
+}
+
+
+/* ── Complete Spatial Light + VisionOS Dark Coverage for /office (المكتب الحي) & ALL .ov-* pages ── */
+.spatial-office-content .ov-page {
+  padding: 0 !important;
+  max-width: 1320px;
+  margin: 0 auto;
+  background: transparent !important;
+}
+
+.spatial-office-content .ov-room,
+.spatial-office-content .ov-section,
+.spatial-office-content .ov-panel,
+.spatial-office-content .ov-drill-panel,
+.spatial-office-content .ov-counter-btn,
+.spatial-office-content .ov-counters > div,
+.spatial-office-content .ov-counters > a {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.86) 0%, rgba(255, 255, 255, 0.68) 100%) !important;
+  border: 1px solid rgba(15, 23, 42, 0.09) !important;
+  border-radius: 20px !important;
+  box-shadow: 0 10px 26px -14px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.95) !important;
+  color: #0f172a !important;
+}
+
+.spatial-office-content .ov-room.is-board {
+  background: linear-gradient(155deg, rgba(18, 23, 33, 0.90) 0%, rgba(10, 14, 22, 0.95) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  color: #f8fafc !important;
+}
+.spatial-office-content .ov-room.is-board h3,
+.spatial-office-content .ov-room.is-board p,
+.spatial-office-content .ov-room.is-board a {
+  color: #f8fafc !important;
+}
+.spatial-office-content .ov-room.is-board .ov-muted {
+  color: #94a3b8 !important;
+}
+
+.spatial-office-content .ov-room.is-governance {
+  border-color: rgba(37, 99, 235, 0.25) !important;
+}
+
+.spatial-office-content .ov-desk {
+  background: rgba(255, 255, 255, 0.78) !important;
+  border: 1px solid rgba(15, 23, 42, 0.10) !important;
+  border-radius: 16px !important;
+  color: #0f172a !important;
+  transition: transform 150ms ease, border-color 150ms ease;
+}
+.spatial-office-content .ov-desk:hover {
+  transform: translateY(-1px);
+  border-color: rgba(37, 99, 235, 0.35) !important;
+}
+.spatial-office-content .ov-desk.is-selected {
+  border-color: #2563eb !important;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.20) !important;
+}
+
+.spatial-office-content .ov-card .ov-rec {
+  background: rgba(37, 99, 235, 0.08) !important;
+  border: 1px solid rgba(37, 99, 235, 0.16) !important;
+  border-radius: 14px !important;
+  color: #0f172a !important;
+}
+
+.spatial-office-content .ov-btn {
+  background: rgba(255, 255, 255, 0.85) !important;
+  border: 1px solid rgba(15, 23, 42, 0.12) !important;
+  border-radius: 999px !important;
+  color: #0f172a !important;
+  font-weight: 700;
+}
+
+.spatial-office-content .ov-live {
+  background: rgba(16, 185, 129, 0.12) !important;
+  border: 1px solid rgba(16, 185, 129, 0.25) !important;
+  border-radius: 999px !important;
+  color: #047857 !important;
+  padding: 5px 12px !important;
+}
+
+.spatial-office-content .ov-list li {
+  background: rgba(255, 255, 255, 0.70) !important;
+  border: 1px solid rgba(15, 23, 42, 0.08) !important;
+  border-radius: 14px !important;
+  padding: 10px 12px !important;
+}
+
+/* VisionOS Dark Overrides for /office (المكتب الحي) & ALL .ov-* pages */
+.dark .spatial-office-content .ov-room,
+.dark .spatial-office-content .ov-section,
+.dark .spatial-office-content .ov-panel,
+.dark .spatial-office-content .ov-drill-panel,
+.dark .spatial-office-content .ov-counter-btn,
+.dark .spatial-office-content .ov-counters > div,
+.dark .spatial-office-content .ov-counters > a,
+[data-theme="dark"] .spatial-office-content .ov-room,
+[data-theme="dark"] .spatial-office-content .ov-section,
+[data-theme="dark"] .spatial-office-content .ov-panel,
+[data-theme="dark"] .spatial-office-content .ov-drill-panel,
+[data-theme="dark"] .spatial-office-content .ov-counter-btn,
+[data-theme="dark"] .spatial-office-content .ov-counters > div,
+[data-theme="dark"] .spatial-office-content .ov-counters > a {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.03) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.13) !important;
+  box-shadow: 0 14px 32px -14px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.15) !important;
+  color: #f1f5f9 !important;
+}
+
+.dark .spatial-office-content .ov-room.is-board,
+[data-theme="dark"] .spatial-office-content .ov-room.is-board {
+  background: linear-gradient(155deg, rgba(56, 189, 248, 0.14) 0%, rgba(15, 23, 42, 0.65) 100%) !important;
+  border: 1px solid rgba(125, 211, 252, 0.30) !important;
+}
+
+.dark .spatial-office-content .ov-desk,
+[data-theme="dark"] .spatial-office-content .ov-desk {
+  background: rgba(255, 255, 255, 0.06) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  color: #f8fafc !important;
+}
+.dark .spatial-office-content .ov-desk.is-selected,
+[data-theme="dark"] .spatial-office-content .ov-desk.is-selected {
+  border-color: #38bdf8 !important;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25) !important;
+}
+
+.dark .spatial-office-content .ov-card .ov-rec,
+[data-theme="dark"] .spatial-office-content .ov-card .ov-rec {
+  background: rgba(56, 189, 248, 0.12) !important;
+  border: 1px solid rgba(56, 189, 248, 0.25) !important;
+  color: #e2e8f0 !important;
+}
+
+.dark .spatial-office-content .ov-btn,
+[data-theme="dark"] .spatial-office-content .ov-btn {
+  background: rgba(255, 255, 255, 0.10) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  color: #f8fafc !important;
+}
+
+.dark .spatial-office-content .ov-live,
+[data-theme="dark"] .spatial-office-content .ov-live {
+  background: rgba(52, 211, 153, 0.15) !important;
+  border: 1px solid rgba(52, 211, 153, 0.30) !important;
+  color: #6ee7b7 !important;
+}
+
+.dark .spatial-office-content .ov-list li,
+[data-theme="dark"] .spatial-office-content .ov-list li {
+  background: rgba(255, 255, 255, 0.05) !important;
+  border: 1px solid rgba(255, 255, 255, 0.10) !important;
+  color: #f1f5f9 !important;
+}
+
+.dark .spatial-office-content .ov-muted,
+[data-theme="dark"] .spatial-office-content .ov-muted {
+  color: #94a3b8 !important;
+}
+
+.dark .spatial-office-content .ov-counters strong,
+[data-theme="dark"] .spatial-office-content .ov-counters strong {
+  color: #ffffff !important;
+}
+
+.dark .spatial-office-content .ov-counters span,
+[data-theme="dark"] .spatial-office-content .ov-counters span {
+  color: #94a3b8 !important;
+}
+
+
+/* ── Automatic VisionOS Dark Adaptation for Spatial Glass Surfaces ────── */
+.dark .glass-light,
+[data-theme="dark"] .glass-light {
+  background: linear-gradient(150deg, rgba(28, 33, 44, 0.78) 0%, rgba(16, 20, 28, 0.86) 100%);
+  backdrop-filter: blur(36px) saturate(165%);
+  -webkit-backdrop-filter: blur(36px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    0 36px 90px -20px rgba(0, 0, 0, 0.75),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.dark .glass-light-card,
+[data-theme="dark"] .glass-light-card {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.04) 100%);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow:
+    0 14px 34px -14px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+.dark .glow-cta-light,
+[data-theme="dark"] .glow-cta-light {
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.30) 0%, rgba(45, 212, 191, 0.32) 100%);
+  border: 1px solid rgba(125, 211, 252, 0.55);
+  box-shadow:
+    0 0 34px rgba(45, 212, 191, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
