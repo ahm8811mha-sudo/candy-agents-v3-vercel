@@ -13,9 +13,12 @@ import "./workspace.css";
 import "./orvanta-calm.css";
 import "./orvanta-linear.css";
 import "./orvanta-stripe-docs.css";
+import "./spatial-glass.css";
 import ThemeShell from "@/components/ThemeShell";
 import AppShell from "@/components/AppShell";
 import PwaRegister from "@/components/PwaRegister";
+
+const THEME_BOOTSTRAP_SCRIPT = `(function(){try{var t=localStorage.getItem('orvanta-theme');var theme=t==='dark'?'dark':'light';var el=document.documentElement;el.setAttribute('data-theme',theme);el.classList.toggle('dark',theme==='dark');el.style.colorScheme=theme;}catch(e){document.documentElement.setAttribute('data-theme','light');}})();`;
 
 export const metadata: Metadata = {
   metadataBase: new URL(
@@ -68,8 +71,11 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#172A2B",
-  colorScheme: "light",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#EEF3F9" },
+    { media: "(prefers-color-scheme: dark)", color: "#070A10" },
+  ],
+  colorScheme: "light dark",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
@@ -79,9 +85,11 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const headerStore = await headers();
   const publicPage = headerStore.get(PUBLIC_PAGE_HEADER) === "1";
   return (
-    <html lang="ar" dir="rtl">
+    <html lang="ar" dir="rtl" data-theme="light" suppressHydrationWarning>
       <head>
-        <link rel="preload" href="/fonts/noto-sans-arabic-arabic.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOTSTRAP_SCRIPT }} />
+        <link rel="preload" href="/fonts/cairo-arabic.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+        <link rel="preload" href="/fonts/sora-latin.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
       </head>
       <body>
         <ThemeShell>
