@@ -101,7 +101,7 @@ test("mail review submits the exact text for internal review only",async({page})
   });
   await page.goto("/correspondence-center");
   for(const [label,value] of [["المستلم",fixture.toEmail],["الموضوع",fixture.subject],["النص",fixture.bodyText]]) {
-    await page.getByLabel(label,{exact:true}).fill(value);
+    await page.getByRole("textbox",{name:label,exact:true}).fill(value);
   }
   await page.getByRole("button",{name:"رفع للمراجعة"}).click();
   await expect(page.getByText(/بانتظار ماجد/)).toBeVisible();
