@@ -74,7 +74,7 @@ test("policy follow-up distinguishes the approved version from an amendment",asy
     status:"DRAFT", version:3, approvedVersion:2, content:"نص مقترح للاختبار", exists:true,
     schedule:{ state:"scheduled", due:"2030-04-01", trigger:"تعديل تنظيمي" } };
   await page.route("**/api/company/policies",r=>r.fulfill({json:{ok:true, policies:[policy,{...policy,department:"it",departmentName:"التقنية",id:"changed",schedule:{state:"changed"}}]}}));
-  await page.route("**/api/company/policies/test-policy",r=>r.fulfill({json:{ok:true, policy, versions:[], effective:{version:2,content:"نص نافذ للاختبار"}}}));
+  await page.route("**/api/company/policies/test-policy",r=>r.fulfill({json:{ok:true, policy, nextReviewerName:"ماجد", versions:[], effective:{version:2,content:"نص نافذ للاختبار"}}}));
   await page.goto("/policies");
   const filter=page.getByRole("checkbox",{name:/عرض ما يحتاج متابعة/});
   await expect(page.getByText(/2030-04-01/)).toBeVisible();
@@ -83,6 +83,7 @@ test("policy follow-up distinguishes the approved version from an amendment",asy
   await expect(page.getByText(/تغيّر الإصدار المعتمد/)).toBeVisible();
   await filter.uncheck();
   await page.getByText(/2030-04-01/).click();
+  await expect(page.getByText("بانتظار تدقيق ماجد")).toBeVisible();
   await expect(page.getByText("نص نافذ للاختبار")).toBeVisible();
   await expect(page.getByText("نص مقترح للاختبار")).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);

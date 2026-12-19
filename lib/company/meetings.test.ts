@@ -108,6 +108,7 @@ describe("policies", () => {
     await expect(run(store, "hares", "mark_reviewed", { department: "it", version: 7 })).rejects.toMatchObject({ status: 409 });
     await expect(run(store, "hares", "submit_for_approval", { department: "it", version: 1 })).rejects.toMatchObject({ status: 403 });
     await run(store, "hares", "mark_reviewed", { department: "it", version: 1 });
+    await run(store, "majed", "mark_reviewed", { department: "it", version: 1 });
     await expect(run(store, "hares", "submit_for_approval", { department: "it", version: 1 })).rejects.toMatchObject({ status: 403 });
     expect(await policiesAwaitingChairman(store, T)).toHaveLength(0);
     const sub = await run(store, "sultan", "submit_for_approval", { department: "it", version: 1 });
@@ -133,6 +134,7 @@ describe("policies", () => {
     const { store } = await open();
     await run(store, "it", "upsert_draft", { department: "it", title: "سياسة", content });
     await run(store, "hares", "mark_reviewed", { department: "it", version: 1 });
+    await run(store, "majed", "mark_reviewed", { department: "it", version: 1 });
     await run(store, "sultan", "submit_for_approval", { department: "it", version: 1 });
     await decidePolicyAsChairman({ store, tenant: T }, `pol-${T}-it`, "أحمد", { action: "approve", version: 1 });
     const next = await run(store, "it", "upsert_draft", { department: "it", title: "سياسة", content: `${content}\nإضافة جديدة.` });
@@ -144,6 +146,7 @@ describe("policies", () => {
     const { store } = await open();
     await run(store, "it", "upsert_draft", { department: "it", title: "سياسة", content });
     await run(store, "hares", "mark_reviewed", { department: "it", version: 1 });
+    await run(store, "majed", "mark_reviewed", { department: "it", version: 1 });
     await run(store, "sultan", "submit_for_approval", { department: "it", version: 1 });
     const back = await decidePolicyAsChairman({ store, tenant: T }, `pol-${T}-it`, "أحمد", { action: "return", version: 1, note: "وضّح التصعيد" });
     expect(back).toMatchObject({ status: "DRAFT", chairmanNote: "وضّح التصعيد", submittedAt: null });
@@ -187,5 +190,41 @@ describe("policy departments", () => {
     expect(employeeName("diwan")).toBe("ريّان");
     expect(POLICY_DEPARTMENTS.opportunities).toBe("الفرص والاستخبارات");
     expect(POLICY_DEPARTMENTS.diwan).toBe("الديوان التنفيذي");
+  });
+});
+
+describe("policy reviewer routing",()=>{
+  it.each([
+    ["accounting",["abdulrahman","hares","majed"]],
+    ["it",["hares","majed"]],
+    ["finance",["hares"]],
+    ["procurement",["hares"]],
+    ["marketing",["abdulrahman","hares","majed"]],
+  ] as const)("records the required reviews of %s on the same version",async(department,sequence)=>{
+    const d={store:createMemoryStore(),tenant:T};
+    const input={department,version:1};
+    const draft={department,title:"سياسة اختبار",content};
+    await runPolicyAction(d,"sultan","upsert_draft",draft);
+    await expect(runPolicyAction(d,"noura","mark_reviewed",input)).rejects.toMatchObject({status:403});
+    for (const actor of sequence) {
+      await expect(runPolicyAction(d,"sultan","submit_for_approval",input)).rejects.toMatchObject({status:409});
+      await runPolicyAction(d,actor,"mark_reviewed",input);
+    }
+    await runPolicyAction(d,"sultan","submit_for_approval",input);
+    await decidePolicyAsChairman(d,"pol-"+T+"-"+department,"owner",{action:"approve",version:1});
+    await runPolicyAction(d,"sultan","upsert_draft",{...draft,content:content+" amended"});
+    const policy=await d.store.getPolicy(T,"pol-"+T+"-"+department);
+    expect(policy?.reviewTrail?.map(r=>r.by)).toEqual(sequence);
+    expect(policy?.approvedVersion).toBe(1);
+    await expect(runPolicyAction(d,"sultan","submit_for_approval",{department,version:2})).rejects.toMatchObject({status:409});
+  });
+  it("requires the marketing exception to be assessed and documented by governance",async()=>{
+    const d={store:createMemoryStore(),tenant:T};
+    const input={department:"marketing",version:1};
+    await runPolicyAction(d,"noura","upsert_draft",{department:"marketing",title:"سياسة اختبار",content});
+    await runPolicyAction(d,"abdulrahman","mark_reviewed",input);
+    await expect(runPolicyAction(d,"hares","mark_reviewed",{...input,requiresRegulatory:false})).rejects.toBeInstanceOf(RuleError);
+    const out=await runPolicyAction(d,"hares","mark_reviewed",{...input,requiresRegulatory:false,note:"تنسيق داخلي لا يمس المتطلبات النظامية"});
+    expect(out.result.status).toBe("REVIEWED");
   });
 });

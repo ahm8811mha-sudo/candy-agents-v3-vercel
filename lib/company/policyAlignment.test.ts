@@ -48,6 +48,7 @@ describe("Policy lifecycle", () => {
     const d={store:createMemoryStore(),tenant:"test"};
     await runPolicyAction(d,"it","upsert_draft",input);
     await runPolicyAction(d,"hares","mark_reviewed",{department:"it",version:1});
+    if ((await d.store.getPolicy("test","pol-test-it"))?.status==="DRAFT") await runPolicyAction(d,"majed","mark_reviewed",{department:"it",version:1});
     await runPolicyAction(d,"sultan","submit_for_approval",{department:"it",version:1});
     await decidePolicyAsChairman(d,"pol-test-it","test owner",{action:"approve",version:1});
     for(const n of [2,3]) await runPolicyAction(d,"it","upsert_draft",{...input,content:input.content+n});

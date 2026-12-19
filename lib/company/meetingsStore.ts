@@ -19,6 +19,7 @@ export type MeetingEntry = {
 };
 export type PolicyStatus = "DRAFT" | "REVIEWED" | "APPROVED";
 export type Policy = {
+  reviewTrail?: Array<{version:number; by:string; at:string; note?:string; requiresRegulatory?:boolean}>;
   id: string; tenantId: string; department: string; departmentName: string; title: string; status: PolicyStatus;
   version: number; approvedVersion: number | null; content: string; meetingId: string | null; author: string;
   reviewedBy: string | null; reviewedAt: string | null; submittedBy: string | null; submittedAt: string | null;
@@ -38,7 +39,7 @@ export interface MeetingsStore {
   addEntry(row: MeetingEntry): Promise<void>;
   listPolicies(tenant: string): Promise<Policy[]>;
   getPolicy(tenant: string, id: string): Promise<Policy | null>;
-  savePolicy(row: Policy): Promise<void>;
+  savePolicy(row: Policy, expected?: Policy | null): Promise<void>;
   listVersions(tenant: string, policyId: string): Promise<PolicyVersion[]>;
   addVersion(row: PolicyVersion): Promise<void>;
 }
@@ -81,7 +82,14 @@ export function createSupabaseStore(): MeetingsStore | null {
     addEntry: (row) => write(db.from("company_meeting_entries").insert(toDb(row))),
     listPolicies: (t) => rows<Policy>(db.from("company_policies").select("*").eq("tenant_id", t).order("department", { ascending: true }).limit(200)),
     getPolicy: (t, id) => one<Policy>(db.from("company_policies").select("*").eq("tenant_id", t).eq("id", id).limit(1)),
-    savePolicy: (row) => write(db.from("company_policies").upsert(toDb(row), { onConflict: "id" })),
+    savePolicy: async (row,expected) => {
+      const table = db.from("company_policies");
+      if (expected === undefined) return write(table.upsert(toDb(row), {onConflict:"id"}));
+      if (expected === null) return write(table.insert(toDb(row)));
+      const saved = await one<Policy>(table.update(toDb(row)).eq("id",row.id).eq("tenant_id",row.tenantId)
+        .eq("version",expected.version).eq("updated_at",expected.updatedAt).eq("status",expected.status).select("*"));
+      if (!saved) throw new Error("تغيّر إصدار السياسة. أعد قراءة السجل.");
+    },
     listVersions: (t, p) => rows<PolicyVersion>(db.from("company_policy_versions").select("*").eq("tenant_id", t).eq("policy_id", p).order("version", { ascending: false }).limit(100)),
     addVersion: (row) => write(db.from("company_policy_versions").insert(toDb(row))),
   };
@@ -104,7 +112,10 @@ export function createMemoryStore(): MeetingsStore {
     addEntry: async (row) => { entries.push(clone(row)); },
     listPolicies: async (t) => [...policies.values()].filter((p) => p.tenantId === t).sort((a, b) => a.department.localeCompare(b.department)).map(clone),
     getPolicy: async (t, id) => { const p = policies.get(id); return p && p.tenantId === t ? clone(p) : null; },
-    savePolicy: async (row) => { policies.set(row.id, clone(row)); },
+    savePolicy: async (row,expected) => {
+      if (expected !== undefined && JSON.stringify(policies.get(row.id) ?? null) !== JSON.stringify(expected)) throw new Error("تغيّر إصدار السياسة.");
+      policies.set(row.id, clone(row));
+    },
     listVersions: async (t, p) => versions.filter((v) => v.tenantId === t && v.policyId === p).sort((a, b) => b.version - a.version).map(clone),
     addVersion: async (row) => { versions.push(clone(row)); },
   };

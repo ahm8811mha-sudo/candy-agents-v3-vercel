@@ -33,7 +33,8 @@
     "20261206001400_owner_session_hash_v2_hmac.sql",
     "20261206001500_cancel_legacy_approved_archived_approvals.sql",
     "20261206001600_no_spend_approval_requires_owner_decision.sql",
-    "20261219000100_correspondence_messages.sql"
+    "20261219000100_correspondence_messages.sql",
+    "20261219000200_policy_review_trail.sql"
   ],
   "suites": [
     "supabase/tests/document_access_regression.sql",
