@@ -45,6 +45,7 @@ export default function OfficeDashboard() {
     setLoading(true);
     try {
       const res = await fetch("/api/company/office/dashboard", { cache: "no-store" });
+      if (res.status===401 || res.status===403) {setData(null);throw new Error("انتهت الجلسة. سجّل الدخول مجدداً.");}
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error(json.error || "تعذر قراءة لوحة العمليات.");
       setData(json as Dashboard);
@@ -57,7 +58,7 @@ export default function OfficeDashboard() {
   }, []);
   useEffect(() => {
     void load();
-    const timer = window.setInterval(() => void load(), POLL_MS);
+    const timer = window.setInterval(() => { if (document.visibilityState==="visible") void load(); }, POLL_MS);
     return () => window.clearInterval(timer);
   }, [load]);
 
@@ -92,7 +93,7 @@ export default function OfficeDashboard() {
         <a href="#office-action">يحتاج إجراء منك</a>
         <a href="#office-stuck">طابور المتعثر</a>
         <a href="#office-projects">المشاريع وخطواتها</a>
-        <a href="#office-title">غرف المكتب الحي</a>
+        <a href="/office?view=plan">غرف المكتب الحي</a>
       </nav>
       <div className={styles.queues}>
       {/* 2. Needs action */}

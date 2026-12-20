@@ -65,7 +65,7 @@ function matchesFilter(command: BoardCommand, key: string) {
   return true;
 }
 
-export default function ChairmanCommandBoard() {
+export default function ChairmanCommandBoard({ initialAssignee }: { initialAssignee?: string } = {}) {
   const [commands, setCommands] = useState<BoardCommand[]>([]);
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
@@ -127,7 +127,7 @@ export default function ChairmanCommandBoard() {
           <p className="workspace-intro">كل أمر صدر من رئيس مجلس الإدارة، ومالكه، وخطوته، وما يوقفه، ونتيجته.</p>
         </div>
       </header>
-      <ChairmanCommandComposer onIssued={remember} />
+      <ChairmanCommandComposer key={initialAssignee || "auto"} initialAssignee={initialAssignee} onIssued={remember} />
       {ready && commands.length ? <div className="ov-counters" role="group" aria-label="تصفية الأوامر حسب الحالة" style={{ marginTop: 16 }}>
         {STATUS_FILTERS.map(([key, label]) => {
           const count = commands.filter((command) => matchesFilter(command, key)).length;

@@ -10,6 +10,9 @@ import { PUBLIC_PAGE_HEADER, shouldServePublicDocument } from "@/lib/security/pu
 
 const PUBLIC_EXACT_PATHS = new Set([
   "/login",
+  "/manifest.webmanifest",
+  "/sw.js",
+  "/iphone.html",
   "/privacy",
   "/terms",
   "/api/owner-access",

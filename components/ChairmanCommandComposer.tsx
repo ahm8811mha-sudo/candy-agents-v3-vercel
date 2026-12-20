@@ -24,9 +24,9 @@ export type IssuedCommand = {
 
 const employees = COMPANY_AGENTS.filter((agent) => agent.id !== "owner");
 
-export default function ChairmanCommandComposer({ onIssued }: { onIssued?: (command: IssuedCommand) => void }) {
+export default function ChairmanCommandComposer({ onIssued, initialAssignee }: { initialAssignee?: string; onIssued?: (command: IssuedCommand) => void }) {
   const [text, setText] = useState("");
-  const [assignee, setAssignee] = useState("automatic");
+  const [assignee, setAssignee] = useState(() => employees.find(person=>person.id===initialAssignee)?.id || "automatic");
   const [priority, setPriority] = useState<(typeof PRIORITIES)[number]["value"]>("HIGH");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");

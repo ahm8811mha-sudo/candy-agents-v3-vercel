@@ -1,3 +1,4 @@
+import { riyadhToday } from "./riyadhTime";
 /**
  * Live office floor: a read-only snapshot of every employee, derived only from
  * real records (chairman commands, spend-chain approvals, tasks, pulse events).
@@ -31,7 +32,7 @@ const stageLabel: Record<string, string> = { department: "إعداد القسم"
 function isToday(iso: string | null | undefined, now: Date) {
   if (!iso) return false;
   const d = new Date(iso);
-  return d.toDateString() === now.toDateString();
+  return Number.isFinite(d.getTime()) && riyadhToday(d) === riyadhToday(now);
 }
 
 export function buildOfficeFloor({ tasks, tasksAvailable, now = new Date() }: { tasks: OfficeTaskRow[]; tasksAvailable: boolean; now?: Date }) {
@@ -54,6 +55,11 @@ export function buildOfficeFloor({ tasks, tasksAvailable, now = new Date() }: { 
   const desk = buildDecisionDesk(now);
   const weekAgo = now.getTime() - 7 * 24 * 3_600_000;
 
+  const isOverdueTask = (t:OfficeTaskRow) => {
+    const date = str(t.due_date);
+    if (!date || !OPEN_TASK.has(str(t.status).toUpperCase()) || !Number.isFinite(Date.parse(date))) return false;
+    return date.length === 10 ? date < riyadhToday(now) : Date.parse(date) < now.getTime();
+  };
   const employees = COMPANY_AGENTS.map((agent) => {
     const mine = commands.filter((c) => c.ownerAgentId === agent.id || c.collaborators.includes(agent.id) || c.steps.some((s) => s.ownerAgentId === agent.id));
     const openCmds = mine.filter((c) => c.status !== "CLOSED");
@@ -80,7 +86,8 @@ export function buildOfficeFloor({ tasks, tasksAvailable, now = new Date() }: { 
     const overdueCmds = openCmds.filter((c) => c.ownerAgentId === agent.id && Date.parse(c.dueAt) < now.getTime());
     // A spend request idle past its stage SLA counts against the employee holding it.
     const overdueSpend = collapseDuplicates(approvals.filter((a) => spendOverdue(a, now)?.holder === agent.id));
-    const overdueMine = overdueCmds.length + overdueSpend.length;
+    const lateTasks = openTasks.filter(isOverdueTask);
+    const overdueMine = overdueCmds.length + overdueSpend.length + lateTasks.length;
     const doneCmds = mine.filter((c) => c.status === "CLOSED" && Date.parse(c.closedAt || c.updatedAt) >= weekAgo);
     const doneTasks = myTasks.filter((t) => DONE_TASK.has(str(t.status).toUpperCase()) && Date.parse(str(t.completed_at || t.updated_at)) >= weekAgo);
     const doneWeek = doneCmds.length + doneTasks.length;
@@ -105,7 +112,7 @@ export function buildOfficeFloor({ tasks, tasksAvailable, now = new Date() }: { 
       kpis: { open: queue.length, overdue: overdueMine, doneWeek, returned: returnedHere.length },
       kpiItems: {
         open: queue.map(asItem),
-        overdue: [...overdueCmds.map((c) => commandItem(c, now)), ...overdueSpend.map((a) => spendItem(a, now))],
+        overdue: [...lateTasks.map(t=>taskItem(t,agent.id)), ...overdueCmds.map((c) => commandItem(c, now)), ...overdueSpend.map((a) => spendItem(a, now))],
         doneWeek: [...doneCmds.map((c) => commandItem(c, now)), ...doneTasks.map((t) => taskItem(t, agent.id))],
         returned: returnedHere.map((f) => asItem({ id: f.id, kind: "returned", title: f.title, status: "", amountSAR: f.amountSAR, at: f.at })),
       },
@@ -129,11 +136,11 @@ export function buildOfficeFloor({ tasks, tasksAvailable, now = new Date() }: { 
     returned: returnedRows.map((a) => spendItem(a)),
     alerts: [
       ...openCommands.filter((c) => c.status === "BLOCKED" || Date.parse(c.dueAt) < now.getTime()).map((c) => commandItem(c, now)),
-      ...tasks.filter((t) => isTask(t, BLOCKED_TASK)).map((t) => taskItem(t)),
+      ...tasks.filter((t) => isTask(t, BLOCKED_TASK) || isOverdueTask(t)).map((t) => taskItem(t)),
       // A spend request idle past its stage SLA is an alert too, so a stuck request can never sit unseen.
       ...collapseDuplicates(pendingSpend.filter((a) => spendOverdue(a, now))).map((a) => spendItem(a, now)),
     ],
-    completedToday: [...commands.filter((c) => c.status === "CLOSED" && isToday(c.closedAt, now)).map((c) => commandItem(c, now)), ...tasks.filter((t) => isToday(str(t.completed_at) || null, now)).map((t) => taskItem(t))],
+    completedToday: [...commands.filter((c) => c.status === "CLOSED" && isToday(c.closedAt, now)).map((c) => commandItem(c, now)), ...tasks.filter((t) => isTask(t,DONE_TASK) && isToday(str(t.completed_at) || null, now)).map((t) => taskItem(t))],
   };
   const returnedList = desk.returned;
   return {

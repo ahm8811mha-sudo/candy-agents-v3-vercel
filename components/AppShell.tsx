@@ -45,6 +45,7 @@ const secondary = [
   ["/ideas", "الأفكار والدراسات"],
   ["/projects", "المشاريع والتنفيذ"],
   ["/policies", "سياسات الشركة"],
+  ["/iphone.html", "تطبيق آيفون"],
   ["/decisions-followup", "متابعة القرارات"],
   ["/departments", "أدوات الأقسام"],
   ["/company", "هيكل الشركة"],
@@ -393,7 +394,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
       {/* Floating Glass Mobile Bottom Navigation */}
       <nav
-        className="glass-light dark:vision-pill fixed inset-x-3 bottom-3 z-30 flex items-center justify-around rounded-full px-2 py-2 lg:hidden"
+        style={{bottom:"calc(.75rem + env(safe-area-inset-bottom))"}} className="glass-light dark:vision-pill fixed inset-x-3 bottom-3 z-30 flex items-center justify-around rounded-full px-2 py-2 lg:hidden"
         aria-label="تنقل سريع"
       >
         {primary.map(({ href, label, icon: Icon }) => {
