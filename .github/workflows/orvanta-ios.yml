@@ -18,6 +18,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Compile the device target without credentials
+        run: xcodebuild -project CandyAgents.xcodeproj -scheme CandyAgents -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
       - name: Build iPhone simulator and verify app launch
         run: |
           set -euo pipefail
@@ -26,13 +28,19 @@ jobs:
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
           xcrun simctl install "$device" build/Build/Products/Debug-iphonesimulator/CandyAgents.app
-          xcrun simctl launch "$device" com.orvanta.company.office
-          sleep 6
+          echo "Selected device is $device"
+          sleep 8
+          xcrun simctl launch --stdout="$RUNNER_TEMP/ios-out" --stderr="$RUNNER_TEMP/ios-err" "$device" com.orvanta.company.office
+          sleep 15
           xcrun simctl io "$device" screenshot office.png
-          xcrun simctl terminate "$device" com.orvanta.company.office
-      - name: Compile the device target without credentials
-        run: xcodebuild -project CandyAgents.xcodeproj -scheme CandyAgents -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          if ! xcrun simctl terminate "$device" com.orvanta.company.office; then
+            cat "$RUNNER_TEMP/ios-err" | tail -40 || true
+            xcrun simctl spawn "$device" log show --last 1m --style compact --predicate 'process == "CandyAgents" OR eventMessage CONTAINS "com.orvanta.company.office"' | tail -50 || true
+            find ~/Library/Logs/DiagnosticReports -name 'CandyAgents*.ips' -exec head -60 {} \; || true
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: Orvanta-iPhone-launch
           path: ios/CandyAgents/office.png
