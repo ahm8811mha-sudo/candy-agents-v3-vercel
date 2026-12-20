@@ -10,7 +10,8 @@ import { listApprovals } from "../approvals";
 import { getCompanyPulse } from "./pulse";
 import { approvalVisibleToChairman, collapseDuplicates, isMonetarySpend, readSpendChain, returnedToDepartment, spendHolder, spendOverdue, spendStop } from "./spendChain";
 import { buildDecisionDesk } from "./decisionDesk";
-import { commandItem, spendItem, taskItem, type CounterItem } from "./counterItems";
+import { isDuplicateStep, isOverdueStep } from "./projectSteps";
+import { commandItem, spendItem, taskAssignee, taskItem, type CounterItem } from "./counterItems";
 import { statusLabel } from "@/lib/i18n/arLabels";
 
 export type OfficeStatus = "working" | "waiting" | "blocked" | "idle";
@@ -22,10 +23,6 @@ const BLOCKED_TASK = new Set(["BLOCKED", "WAITING_FUNDING", "ON_HOLD"]);
 const DONE_TASK = new Set(["DONE", "COMPLETED", "CLOSED"]);
 const str = (v: unknown) => (typeof v === "string" ? v : v == null ? "" : String(v));
 
-function taskAssignee(row: OfficeTaskRow): string {
-  const meta = (row.metadata && typeof row.metadata === "object" ? row.metadata : {}) as Record<string, unknown>;
-  return str(row.assigned_to ?? row.assignee_id ?? row.owner_agent_id ?? meta.assignedTo ?? meta.assignee ?? meta.ownerAgentId ?? meta.agentId);
-}
 const commandStatusLabel: Record<string, string> = { OPEN: "مفتوح", IN_PROGRESS: "قيد التنفيذ", BLOCKED: "متعطل", AWAITING_CHAIRMAN: "بانتظار قرارك", IN_SPEND_CHAIN: "في سلسلة الصرف", CLOSED: "مغلق" };
 const stageLabel: Record<string, string> = { department: "إعداد القسم", finance: "المراجعة المالية", governance: "الحوكمة", sultan: "توصية الرئيس التنفيذي", owner: "قرار رئيس المجلس" };
 
@@ -35,7 +32,8 @@ function isToday(iso: string | null | undefined, now: Date) {
   return Number.isFinite(d.getTime()) && riyadhToday(d) === riyadhToday(now);
 }
 
-export function buildOfficeFloor({ tasks, tasksAvailable, now = new Date() }: { tasks: OfficeTaskRow[]; tasksAvailable: boolean; now?: Date }) {
+export function buildOfficeFloor({ tasks: sourceTasks, tasksAvailable, now = new Date() }: { tasks: OfficeTaskRow[]; tasksAvailable: boolean; now?: Date }) {
+  const tasks = sourceTasks.filter(t=>!t.archived_at && !isDuplicateStep({metadata: t.metadata as Record<string, unknown> | null}));
   const commands = listChairmanCommands();
   const approvals = listApprovals();
   const pulse = getCompanyPulse(now);
@@ -58,6 +56,9 @@ export function buildOfficeFloor({ tasks, tasksAvailable, now = new Date() }: { 
   const isOverdueTask = (t:OfficeTaskRow) => {
     const date = str(t.due_date);
     if (!date || !OPEN_TASK.has(str(t.status).toUpperCase()) || !Number.isFinite(Date.parse(date))) return false;
+    if (t.project_id) return isOverdueStep({
+      status:str(t.status), due_date:date, metadata:t.metadata as Record<string, unknown> | null
+    }, riyadhToday(now));
     return date.length === 10 ? date < riyadhToday(now) : Date.parse(date) < now.getTime();
   };
   const employees = COMPANY_AGENTS.map((agent) => {

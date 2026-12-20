@@ -44,3 +44,34 @@ it("provides exactly one desk per company profile, including the owner",async()=
   expect(SEATS.map(([id])=>id).sort()).toEqual(COMPANY_AGENTS.map(a=>a.id).sort());
   expect(new Set(SEATS.map(([,x,y])=>x+","+y)).size).toBe(SEATS.length);
 });
+
+describe("work assigned through project planning",()=>{
+  const tasks=[
+    {id:"moved",project_id:"p",title:"Step 1",status:"IN_PROGRESS",metadata:{assignedAgent:"noura",executionAgent:"RISK"},owner_role:"RISK",assigned_to:"hares"},
+    {id:"legacy",project_id:"p",title:"Step 2",status:"BLOCKED",metadata:{executionAgent:"PROCUREMENT"}},
+    {id:"role",project_id:"p",title:"Step 3",status:"IN_PROGRESS",owner_role:"finance"},
+    {id:"merged",project_id:"p",title:"Step 1",status:"IN_PROGRESS",metadata:{assignedAgent:"noura",duplicateOf:"moved"}},
+    {id:"held",project_id:"p",title:"Step 4",status:"ON_HOLD",due_date:"2026-01-01",metadata:{assignedAgent:"fahad"}},
+    {id:"free",title:"No assignment",status:"TODO"},
+    {id:"archive",status:"ARCHIVED",title:"Archived",metadata:{assignedAgent:"noura"}},
+  ];
+  const floor=buildOfficeFloor({tasks,tasksAvailable:true,now:new Date("2026-12-21T09:00:00Z")});
+  const work=(id:string)=>floor.employees.find(e=>e.id===id)!.queue.map(i=>i.id);
+  it("honours explicit reassignment before the old employee ID and the planning role",()=>{
+    expect(work("noura")).toContain("moved");
+    expect(work("hares")).not.toContain("moved");
+    expect(floor.counterItems.inProgress.find(i=>i.id==="moved")?.holderId).toBe("noura");
+  });
+  it("uses the same mapping for older plans, each desk and counter details",()=>{
+    expect(work("khalid")).toContain("legacy");
+    expect(work("abdulrahman")).toContain("role");
+    expect(floor.counterItems.alerts.find(i=>i.id==="legacy")?.holderId).toBe("khalid");
+    expect(work("sultan")).not.toContain("free");
+  });
+  it("does not revive archived work, count merged copies or charge a hold to its employee",()=>{
+    expect(floor.counterItems.inProgress.map(i=>i.id)).not.toContain("merged");
+    expect(work("noura")).not.toContain("archive");
+    expect(work("fahad")).toContain("held");
+    expect(floor.employees.find(e=>e.id==="fahad")?.kpiItems.overdue.map(t=>t.id)).not.toContain("held");
+  });
+});
