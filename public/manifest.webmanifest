@@ -1,25 +1,51 @@
 {
-  "name": "Orvanta — نظام تشغيل الأعمال بالذكاء الاصطناعي",
+  "name": "Orvanta",
   "short_name": "Orvanta",
   "description": "من القرار إلى التنفيذ عبر وكلاء ذكاء اصطناعي، حوكمة تشغيلية، ومركز قرار موحّد.",
   "id": "/",
-  "start_url": "/",
+  "start_url": "/office",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
   "dir": "rtl",
   "lang": "ar-SA",
-  "background_color": "#061418",
-  "theme_color": "#061418",
-  "categories": ["business", "productivity", "finance"],
+  "background_color": "#0c2136",
+  "theme_color": "#0c2136",
+  "categories": [
+    "business",
+    "productivity",
+    "finance"
+  ],
   "icons": [
-    { "src": "/orvanta-mark.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
-    { "src": "/orvanta-mark.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+    {
+      "src": "/office-192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/office-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any maskable"
+    }
   ],
   "shortcuts": [
-    { "name": "مركز القرار", "short_name": "القرارات", "url": "/inbox" },
-    { "name": "الأفكار", "short_name": "الأفكار", "url": "/ideas" },
-    { "name": "Crisis Room", "short_name": "الأزمات", "url": "/recovery-center" },
-    { "name": "حالة النظام", "short_name": "الحالة", "url": "/status" }
+    {
+      "name": "المخطط",
+      "url": "/office?view=plan"
+    },
+    {
+      "name": "لوحة الرئيس",
+      "url": "/office?view=board"
+    },
+    {
+      "name": "الفريق",
+      "url": "/office?view=team"
+    },
+    {
+      "name": "الأوامر",
+      "url": "/commands"
+    }
   ]
 }

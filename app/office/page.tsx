@@ -1,11 +1,8 @@
-import LiveOfficeFloor from "@/components/LiveOfficeFloor";
-import OfficeDashboard from "@/components/OfficeDashboard";
-
+import Headquarters from "@/components/hq/Headquarters";
+import {viewFor} from "@/components/hq/presentation";
 export const dynamic = "force-dynamic";
 
-export default function OfficePage() {
-  return <>
-    <OfficeDashboard />
-    <LiveOfficeFloor />
-  </>;
+export default async function OfficePage({searchParams}:{searchParams:Promise<{view?:string;desk?:string}>}) {
+  const {view,desk}=await searchParams;
+  return <Headquarters initialMode={viewFor(view)} initialDesk={typeof desk==="string"?desk:""} />;
 }

@@ -15,12 +15,13 @@ export async function GET(req: NextRequest) {
     await Promise.all([hydrateCompany(), hydrateChairmanCommands()]);
     let tasks: OfficeTaskRow[] = [];
     let tasksAvailable = false;
+    let tasksTruncated = false;
     const db = getSupabaseAdmin();
     if (db) {
-      const { data, error } = await db.from("tasks").select("*").eq("tenant_id", auth.context.tenantId).is("archived_at", null).order("updated_at", { ascending: false }).limit(500);
-      if (!error && data) { tasks = data as OfficeTaskRow[]; tasksAvailable = true; }
+      const { data, error } = await db.from("tasks").select("*").eq("tenant_id", auth.context.tenantId).is("archived_at", null).order("updated_at", { ascending: false }).limit(501);
+      if (!error && data) { tasksTruncated = data.length>500; tasks = data.slice(0,500) as OfficeTaskRow[]; tasksAvailable = true; }
     }
-    return NextResponse.json({ ok: true, ...buildOfficeFloor({ tasks, tasksAvailable }) }, { headers: { "cache-control": "no-store" } });
+    return NextResponse.json({ ok: true, tasksTruncated, ...buildOfficeFloor({ tasks, tasksAvailable }) }, { headers: { "cache-control": "no-store" } });
   } catch {
     return NextResponse.json({ ok: false, error: "تعذر قراءة حالة المكتب. حدّث البيانات للمحاولة مجدداً." }, { status: 503 });
   }

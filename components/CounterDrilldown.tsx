@@ -47,8 +47,8 @@ export function CounterItemList({ items, empty, total }: { items: CounterItem[];
  * A row of counters. Each one is a button: pressing it opens the list of the
  * exact records it counts underneath the row (full width, works on a phone).
  */
-export default function CounterDrilldown({ counters, label, extra, compact }: { counters: DrillCounter[]; label: string; extra?: ReactNode; compact?: boolean }) {
-  const [open, setOpen] = useState<string | null>(null);
+export default function CounterDrilldown({ counters, label, extra, compact, initialOpen }: { initialOpen?: string; counters: DrillCounter[]; label: string; extra?: ReactNode; compact?: boolean }) {
+  const [open, setOpen] = useState<string | null>(initialOpen ?? null);
   const base = useId();
   const active = counters.find((c) => c.key === open) || null;
   return <div className={"ov-drill" + (compact ? " is-compact" : "")}>

@@ -8,7 +8,7 @@ import type { CounterItem } from "@/lib/company/counterItems";
 
 type Status = "working" | "waiting" | "blocked" | "idle";
 type Item = { id: string; kind: string; title: string; status: string; amountSAR?: number | null; at?: string | null };
-type Employee = {
+export type Employee = {
   id: string; name: string; title: string; department: string; sector?: string; status: Status; current: Item | null;
   queue: Item[]; completed: Item[]; timeline: Array<{ id: string; title: string; kind: string; at: string }>;
   chain: Array<{ id: string; title: string; amountSAR: number | null; stageLabel: string; holder: string; stopped: boolean }>;
@@ -16,8 +16,8 @@ type Employee = {
   kpiItems?: { open: CounterItem[]; overdue: CounterItem[]; doneWeek: CounterItem[]; returned: CounterItem[] };
   lastActivityAt: string | null;
 };
-type Floor = {
-  asOf: string; tasksAvailable: boolean;
+export type Floor = {
+  asOf: string; tasksAvailable: boolean; tasksTruncated?: boolean;
   counters: { openCommands: number; inProgress: number; awaitingChairman: number; completedToday: number; alerts: number; returned: number; spendInChain?: number };
   counterItems?: Record<string, CounterItem[]>;
   employees: Employee[];
@@ -56,7 +56,7 @@ function Desk({ person, selected, onSelect }: { person: Employee; selected: bool
   </button>;
 }
 
-function Panel({ person }: { person: Employee | undefined }) {
+export function Panel({ person }: { person: Employee | undefined }) {
   if (!person) return <section className="ov-section ov-panel"><h2>اختر مكتباً</h2><p className="ov-empty">اضغط على أي موظف لترى ما يعمل عليه الآن، وطابوره، وما أنجزه.</p></section>;
   return <section className="ov-section ov-panel" aria-live="polite">
     <h2><span className="ov-avatar" aria-hidden>{person.name.slice(0, 1)}</span><span>{person.name}<small style={{ display: "block" }}>{person.title} · {person.department}</small></span></h2>
@@ -66,7 +66,7 @@ function Panel({ person }: { person: Employee | undefined }) {
       { key: "doneWeek", label: "أُنجز هذا الأسبوع", items: person.kpiItems?.doneWeek || [], empty: "لا إنجاز هذا الأسبوع." },
       { key: "returned", label: "معاد للتصحيح", items: person.kpiItems?.returned || [], empty: "لا شيء معاد للتصحيح." },
     ]} />
-    <h3 style={{ fontSize: 13.5, margin: "0 0 8px" }}>يعمل عليه الآن</h3>
+    <h3 style={{ fontSize: 13.5, margin: "0 0 8px" }}>الأعمال المفتوحة</h3>
     {person.queue.length ? <ul className="ov-list">{person.queue.slice(0, 10).map((item) => <li key={item.kind + item.id}><strong>{item.title.slice(0, 140)}</strong><span className="ov-muted">{item.status}{item.amountSAR ? ` · ${money(item.amountSAR)}` : ""}{item.at ? ` · ${timeAgo(item.at)}` : ""}</span>{item.kind === "command" ? <Link className="ov-muted" href={`/commands#${item.id}`}>بطاقة المتابعة</Link> : item.kind === "spend" || item.kind === "returned" ? <Link className="ov-muted" href={`/spend/${encodeURIComponent(item.id)}`}>فتح الملف</Link> : item.kind === "decision" ? <Link className="ov-muted" href={`/inbox?decision=${encodeURIComponent(item.id)}`}>فتح القرار</Link> : null}</li>)}</ul> : <p className="ov-empty">لا عمل مفتوح.</p>}
     <h3 style={{ fontSize: 13.5, margin: "14px 0 8px" }}>أُنجز مؤخراً</h3>
     {person.completed.length ? <ul className="ov-list">{person.completed.slice(0, 5).map((item) => <li key={item.kind + item.id}><strong>{item.title.slice(0, 120)}</strong><span className="ov-muted">{item.status}{item.at ? ` · ${timeAgo(item.at)}` : ""}</span></li>)}</ul> : <p className="ov-empty">لا إنجاز مسجل بعد.</p>}
@@ -103,18 +103,10 @@ export default function LiveOfficeFloor({ room }: { room?: string }) {
   return <main className="ov-page" aria-labelledby="office-title">
     <header className="ov-head">
       <div><h1 id="office-title">{roomInfo ? roomInfo.label : "المكتب الحي"}</h1><p>{roomInfo ? "غرفة القطاع: من يعمل، وعلى ماذا، وما الذي أُعيد للتصحيح." : `كل موظف على مكتبه، وما يعمل عليه الآن من سجلات الشركة الفعلية. ${num.format(staff.length)} موظفاً.`}</p></div>
-      <div className="ov-actions"><span className="ov-live"><i aria-hidden /> مباشر{data ? ` · ${clock.format(new Date(data.asOf))}` : ""}</span><button type="button" className="ov-btn" onClick={() => void load()} disabled={loading}><RefreshCw size={14} /> تحديث</button>{roomInfo ? <Link className="ov-btn is-quiet" href="/office">كل المكتب</Link> : null}</div>
+      <div className="ov-actions"><span className="ov-live"><i aria-hidden /> {error ? "تعذّر التحديث" : data ? "آخر قراءة" : "جارٍ التحميل"}{data ? ` · ${clock.format(new Date(data.asOf))}` : ""}</span><button type="button" className="ov-btn" onClick={() => void load()} disabled={loading}><RefreshCw size={14} /> تحديث</button>{roomInfo ? <Link className="ov-btn is-quiet" href="/office">كل المكتب</Link> : null}</div>
     </header>
     {error ? <p className="ov-alert" role="alert">{error}</p> : null}
-    {data ? <CounterDrilldown label="حالة الشركة" counters={[
-      { key: "awaitingChairman", label: "ينتظر قرارك", items: data.counterItems?.awaitingChairman || [], hint: "يصلك فقط ما أكمل سلسلة المراجعة بلا إيقاف. البطاقات تُعرض في مكتبي.", empty: "لا شيء ينتظر قرارك." },
-      { key: "openCommands", label: "أمر مفتوح", items: data.counterItems?.openCommands || [], empty: "لا أوامر مفتوحة." },
-      { key: "inProgress", label: "قيد التنفيذ", items: data.counterItems?.inProgress || [], hint: "أوامر ومهام يعمل عليها الفريق الآن.", empty: "لا شيء قيد التنفيذ." },
-      { key: "spendInChain", label: "طلب صرف في السلسلة", items: data.counterItems?.spendInChain || [], hint: "طلبات صرف لم تكتمل مراجعتها بعد: القسم ← المالية والحوكمة ← سلطان ← أنت.", empty: "لا طلبات صرف في السلسلة." },
-      { key: "returned", label: "معاد للأقسام", items: data.counterItems?.returned || [], hint: "أوقفتها المالية أو الحوكمة أو سلطان، وأُعيدت لصاحبها للتصحيح خلال 7 أيام. لا تنتظر قرارك.", empty: "لا شيء معاد للأقسام." },
-      { key: "alerts", label: "متعطل أو متأخر", items: data.counterItems?.alerts || [], empty: "لا شيء متعطل أو متأخر." },
-      { key: "completedToday", label: "أُنجز اليوم", items: data.counterItems?.completedToday || [], empty: "لم يُنجز شيء اليوم بعد." },
-    ]} /> : !error ? <p className="ov-empty" role="status">جارٍ فتح المكتب…</p> : null}
+    {data ? <CompanyCounters data={data}/> : !error ? <p className="ov-empty" role="status">جارٍ فتح المكتب…</p> : null}
     <ul className="ov-legend" aria-label="دليل الحالات">{(Object.keys(STATUS_LABEL) as Status[]).map((k) => <li key={k}><span className={"ov-dot " + k} aria-hidden />{STATUS_LABEL[k]}</li>)}</ul>
     <div className="ov-grid2">
       <div className="ov-floor">
@@ -126,11 +118,23 @@ export default function LiveOfficeFloor({ room }: { room?: string }) {
           {r.key !== "board" && r.seats.length ? <div className="ov-desks">{r.seats.map((id) => byId.get(id)).filter((p): p is Employee => Boolean(p)).map((p) => <Desk key={p.id} person={p} selected={selectedPerson?.id === p.id} onSelect={() => setSelected(p.id)} />)}</div> : null}
         </section>)}
         {data && data.flows.length ? <section className="ov-room is-wide" style={{ gridColumn: "span 12" }} aria-label="طلبات الصرف في السلسلة">
-          <header><h3>طلبات الصرف في السلسلة</h3><span className="ov-muted">القسم، عبدالرحمن وحارس، سلطان، ثم رئيس المجلس</span></header>
+          <header><h3>طلبات الصرف في السلسلة</h3><span className="ov-muted">القسم، عبدالرحمن ثم حارس، سلطان، ثم رئيس المجلس</span></header>
           <ul className="ov-list">{data.flows.slice(0, 8).map((f) => <li key={f.id}><strong>{f.title}{f.count > 1 ? ` (×${f.count})` : ""}</strong><span className="ov-muted">{money(f.amountSAR)} · {f.stageLabel} · عند {byId.get(f.holder)?.name || f.holder}</span></li>)}</ul>
         </section> : null}
       </div>
       <Panel person={selectedPerson} />
     </div>
   </main>;
+}
+
+export function CompanyCounters({data,initialOpen}:{data:Floor;initialOpen?:string}){
+  return <CounterDrilldown initialOpen={initialOpen} label="حالة الشركة" counters={[
+      { key: "awaitingChairman", label: "ينتظر قرارك", items: data.counterItems?.awaitingChairman || [], hint: "يصلك فقط ما أكمل سلسلة المراجعة بلا إيقاف. البطاقات تُعرض في مكتبي.", empty: "لا شيء ينتظر قرارك." },
+      { key: "openCommands", label: "أمر مفتوح", items: data.counterItems?.openCommands || [], empty: "لا أوامر مفتوحة." },
+      { key: "inProgress", label: "قيد التنفيذ", items: data.counterItems?.inProgress || [], hint: "أوامر ومهام يعمل عليها الفريق الآن.", empty: "لا شيء قيد التنفيذ." },
+      { key: "spendInChain", label: "طلب صرف في السلسلة", items: data.counterItems?.spendInChain || [], hint: "طلبات صرف لم تكتمل مراجعتها بعد: القسم ← المالية ← الحوكمة ← سلطان ← أنت.", empty: "لا طلبات صرف في السلسلة." },
+      { key: "returned", label: "معاد للأقسام", items: data.counterItems?.returned || [], hint: "أوقفتها المالية أو الحوكمة أو سلطان، وأُعيدت لصاحبها للتصحيح خلال 7 أيام. لا تنتظر قرارك.", empty: "لا شيء معاد للأقسام." },
+      { key: "alerts", label: "متعطل أو متأخر", items: data.counterItems?.alerts || [], empty: "لا شيء متعطل أو متأخر." },
+      { key: "completedToday", label: "أُنجز اليوم", items: data.counterItems?.completedToday || [], empty: "لم يُنجز شيء اليوم بعد." },
+    ]} />;
 }

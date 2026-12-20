@@ -1,274 +1,122 @@
 import SwiftUI
+import WebKit
+
+private struct OfficeWebView: UIViewRepresentable {
+    let client: OfficeClient
+    func makeUIView(context: Context) -> WKWebView { client.browser }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
 
 struct CompanyRequestView: View {
-    @AppStorage("agentBaseURL") private var baseURL = ""
-    @State private var requestText = "احصر الوضع الحالي للشركة من ناحية كل شيء، ثم قدم خطة عمل تنفيذية جاهزة تشمل المهام والأدوار والجدول الزمني والمخاطر."
-    @State private var market = "شركة تجارة وخدمات في السعودية"
-    @State private var budget = "50000"
-    @State private var timeframe = "90 يومًا"
-    @State private var state: RequestState = .idle
-    @State private var response: AgentPipelineResponse?
+    @StateObject private var client = OfficeClient()
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.openURL) private var openURL
+    @State private var locked = true
+    @State private var manualLock = false
+    @State private var started = false
 
-    private let service = AgentService()
+    var body: some View {
+        ZStack {
+            VStack(spacing: 0) {
+                HStack(spacing: 16) {
+                    Button { client.browser.goBack() } label: { Image(systemName: "chevron.backward").frame(width: 40, height: 44) }
+                        .accessibilityLabel("رجوع").disabled(!client.hasHistory)
+                    Menu {
+                        ForEach(OfficeRoute.allCases) { route in Button(route.name) { client.open(route) } }
+                        Button("تحديث") { client.browser.reload() }
+                        Button("قفل الشاشة") { manualLock = true; locked = true }
+                    } label: { Label("Orvanta", systemImage: "square.grid.2x2").font(.headline) }
+                    Spacer()
+                    Button("ملخص الفريق") { client.showSummary = true }.disabled(client.loading || client.failed)
+                }.padding(.horizontal, 12)
+                if client.loading { ProgressView().progressViewStyle(.linear) }
+                if client.failed {
+                    Spacer()
+                    ContentUnavailableView("تعذّر فتح المكتب", systemImage: "wifi.exclamationmark", description: Text("تحقق من الاتصال ثم أعد المحاولة."))
+                    Button("إعادة المحاولة") { client.retry() }.buttonStyle(.borderedProminent)
+                    Spacer()
+                } else {
+                    OfficeWebView(client: client)
+                }
+            }
+            .disabled(locked).accessibilityHidden(locked)
+            if locked || phase != .active {
+                Color(uiColor: .systemBackground).ignoresSafeArea()
+                if locked { UnlockOffice(locked: $locked, automatic: !manualLock) }
+            }
+        }
+        .onChange(of: phase) { _, value in
+            if value == .background { client.showSummary = false; locked = true }
+        }
+        .onChange(of: locked) { _, value in
+            if !value { manualLock = false }
+            if !value && !started { started = true; client.open(.plan) }
+        }
+        .sheet(isPresented: $client.showSummary) {
+            if phase == .active && !locked { TeamSummary(client: client) }
+        }
+        .alert("فتح رابط خارج الشركة؟", isPresented: Binding(get: { client.externalLink != nil }, set: { if !$0 { client.externalLink = nil } }), presenting: client.externalLink) { url in
+            Button("فتح") { openURL(url) }
+            Button("إلغاء", role: .cancel) {}
+        } message: { url in Text(url.host ?? url.scheme ?? "") }
+    }
+}
+
+private struct TeamSummary: View {
+    @ObservedObject var client: OfficeClient
+    @State private var snapshot: OfficeSnapshot?
+    @State private var message: String?
+    @State private var query = ""
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    header
-                    requestCard
-                    employeesCard
-                    deliveryCard
-                }
-                .padding(18)
-            }
-            .background(Color.appBackground)
-            .navigationTitle("Candy Agents")
-            .navigationBarTitleDisplayMode(.inline)
-        }
-        .environment(\.layoutDirection, .rightToLeft)
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("شركة موظفين ذكاء اصطناعي", systemImage: "sparkles")
-                .font(.footnote.weight(.bold))
-                .foregroundStyle(.cyan)
-
-            Text("اكتب طلبك مرة واحدة، والموظفون ينفذونه ويرجعون لك التسليم كاملًا")
-                .font(.system(size: 30, weight: .bold))
-                .lineSpacing(4)
-
-            Text("التطبيق يركز على الإجراء الأساسي: طلب واحد، تنفيذ داخلي، نتيجة واحدة واضحة.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(18)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private var requestCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("الطلب")
-                .font(.headline)
-
-            TextField("رابط خدمة Vercel اختياري", text: $baseURL)
-                .textInputAutocapitalization(.never)
-                .keyboardType(.URL)
-                .autocorrectionDisabled()
-                .fieldStyle()
-
-            TextEditor(text: $requestText)
-                .frame(minHeight: 170)
-                .fieldStyle()
-
-            TextField("مجال الشركة", text: $market)
-                .fieldStyle()
-
-            HStack(spacing: 10) {
-                TextField("الميزانية", text: $budget)
-                    .keyboardType(.numberPad)
-                    .fieldStyle()
-
-                TextField("المدة", text: $timeframe)
-                    .fieldStyle()
-            }
-
-            Button(action: runRequest) {
-                HStack {
-                    if case .running = state {
-                        ProgressView()
-                            .tint(.white)
-                    } else {
-                        Image(systemName: "paperplane.fill")
+            List {
+                if let message {
+                    Text(message)
+                    Button("تحديث الملخص") { Task { await refresh() } }
+                } else if let snapshot {
+                    Section("سجل المكتب") {
+                        LabeledContent("بانتظار قرارك", value: String(snapshot.counters.awaitingChairman))
+                        LabeledContent("قيد التنفيذ", value: String(snapshot.counters.inProgress))
+                        LabeledContent("تنبيهات", value: String(snapshot.counters.alerts))
+                        LabeledContent("أُنجز اليوم", value: String(snapshot.counters.completedToday))
+                        if !snapshot.tasksAvailable || snapshot.tasksTruncated == true {
+                            Text("سجل المهام غير مكتمل").foregroundStyle(.orange)
+                        }
                     }
-                    Text(buttonTitle)
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .disabled(requestText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || state == .running)
-
-            if case .failed(let message) = state {
-                Text(message)
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.red)
-                    .padding(.top, 4)
-            }
-        }
-        .cardStyle()
-    }
-
-    private var employeesCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("الموظفون")
-                .font(.headline)
-
-            ForEach(employeeRows, id: \.name) { employee in
-                HStack(spacing: 12) {
-                    Image(systemName: employee.icon)
-                        .frame(width: 30, height: 30)
-                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(employee.name)
-                            .font(.subheadline.weight(.bold))
-                        Text(employee.role)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Spacer()
-
-                    if state == .running {
-                        ProgressView()
-                    } else if state == .delivered {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
-                    }
-                }
-            }
-        }
-        .cardStyle()
-    }
-
-    private var deliveryCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("التسليم النهائي")
-                    .font(.headline)
-                Spacer()
-                statusLabel
-            }
-
-            if let finalResult = response?.finalResult {
-                Text(finalResult)
-                    .font(.body)
-                    .lineSpacing(5)
-                    .textSelection(.enabled)
-
-                if let employees = response?.employees, !employees.isEmpty {
-                    DisclosureGroup("تفاصيل عمل الموظفين") {
-                        VStack(alignment: .leading, spacing: 12) {
-                            ForEach(employees) { employee in
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(employee.name)
-                                        .font(.subheadline.weight(.bold))
-                                    Text(employee.output)
-                                        .font(.footnote)
-                                        .foregroundStyle(.secondary)
-                                        .textSelection(.enabled)
-                                }
-                                .padding(.vertical, 6)
+                    Section("الموظفون") {
+                        ForEach(snapshot.employees.filter { $0.id != "owner" && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.title.localizedCaseInsensitiveContains(query)) }) { person in
+                            Button {
+                                dismiss()
+                                client.open(.plan, employee: person.id)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(person.name + " · " + person.title).font(.headline)
+                                    Text(person.current?.title ?? "لا توجد مهمة ظاهرة").font(.subheadline).foregroundStyle(.secondary)
+                                }.padding(.vertical, 4)
                             }
                         }
-                        .padding(.top, 8)
                     }
-                }
-            } else {
-                ContentUnavailableView(
-                    "لا توجد نتيجة بعد",
-                    systemImage: "briefcase",
-                    description: Text("اكتب الطلب واضغط تنفيذ. ستظهر النتيجة الكاملة هنا.")
-                )
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 28)
+                } else { ProgressView("تحديث بيانات الشركة") }
             }
-        }
-        .cardStyle()
-    }
-
-    private var statusLabel: some View {
-        Group {
-            switch state {
-            case .idle:
-                Text("بانتظار الطلب")
-                    .foregroundStyle(.secondary)
-            case .running:
-                Text("قيد التنفيذ")
-                    .foregroundStyle(.orange)
-            case .delivered:
-                Text("تم التسليم")
-                    .foregroundStyle(.green)
-            case .failed:
-                Text("تعذر التنفيذ")
-                    .foregroundStyle(.red)
-            }
-        }
-        .font(.caption.weight(.bold))
-    }
-
-    private var buttonTitle: String {
-        state == .running ? "الموظفون ينفذون الطلب" : "تنفيذ الطلب"
-    }
-
-    private var employeeRows: [(name: String, role: String, icon: String)] {
-        [
-            ("موظف التحليل", "يفهم الطلب والوضع الحالي", "chart.line.uptrend.xyaxis"),
-            ("موظف الفرص", "يرتب أفضل الإجراءات", "target"),
-            ("موظف القرار", "يعتمد المسار المناسب", "checkmark.seal"),
-            ("موظف التنفيذ", "يرجع خطة العمل كاملة", "list.clipboard")
-        ]
-    }
-
-    private func runRequest() {
-        state = .running
-        response = nil
-
-        let payload = AgentRequest(
-            request: requestText,
-            market: market,
-            budget: Double(budget) ?? 0,
-            timeframe: timeframe
-        )
-
-        Task {
-            do {
-                let result = try await service.execute(payload, baseURL: baseURL)
-                await MainActor.run {
-                    response = result
-                    state = result.ok ? .delivered : .failed(result.message ?? "تعذر تنفيذ الطلب.")
-                }
-            } catch {
-                await MainActor.run {
-                    state = .failed(error.localizedDescription)
-                }
-            }
+            .searchable(text: $query, prompt: "اسم الموظف أو دوره")
+            .navigationTitle("ملخص الفريق")
+            .toolbar { Button("إغلاق") { dismiss() } }
+            .refreshable { await refresh() }
+            .task { await refresh() }
         }
     }
-}
 
-private extension View {
-    func cardStyle() -> some View {
-        self
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.cardBackground, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(Color.white.opacity(0.08), lineWidth: 1)
-            )
+    private func refresh() async {
+        do {
+            let fresh = try await client.summary()
+            try Task.checkCancellation()
+            snapshot = fresh
+            message = nil
+        } catch {
+            snapshot = nil
+            message = "تعذّر عرض السجل. تأكد من دخولك إلى الشركة ومن الاتصال بالإنترنت."
+        }
     }
-
-    func fieldStyle() -> some View {
-        self
-            .padding(12)
-            .background(Color.inputBackground, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(Color.white.opacity(0.08), lineWidth: 1)
-            )
-    }
-}
-
-private extension Color {
-    static let appBackground = Color(red: 0.05, green: 0.07, blue: 0.10)
-    static let cardBackground = Color(red: 0.09, green: 0.12, blue: 0.17)
-    static let inputBackground = Color(red: 0.06, green: 0.09, blue: 0.13)
-}
-
-#Preview {
-    CompanyRequestView()
 }

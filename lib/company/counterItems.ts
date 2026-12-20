@@ -4,6 +4,7 @@
  * Read-only. Built from the same records as the counters themselves.
  */
 import { getAgent } from "./agents";
+import { stepAgent } from "./projectSteps";
 import { commandSla, type ChairmanCommand } from "./chairmanCommands";
 import { readSpendChain, returnedExpiresAt, returnedToDepartment, spendHolder, spendOverdue, spendStop } from "./spendChain";
 
@@ -107,9 +108,22 @@ export function spendItem(row: ApprovalRow, now = new Date()): CounterItem {
 const TASK_STATUS: Record<string, string> = { TODO: "لم تبدأ", OPEN: "مفتوحة", IN_PROGRESS: "قيد التنفيذ", REVIEW: "قيد المراجعة", BLOCKED: "متعطلة", WAITING_FUNDING: "بانتظار التمويل", ON_HOLD: "معلّقة", DONE: "منجزة", COMPLETED: "منجزة", CLOSED: "مغلقة" };
 const str = (v: unknown) => (typeof v === "string" ? v : v == null ? "" : String(v));
 
+// Both a desk and the list behind a counter must follow the current assignment.
+// A project can be delegated again without rewriting the legacy employee column.
+export function taskAssignee(row: Record<string, unknown>): string {
+  const metadata = (row.metadata && typeof row.metadata === "object" ? row.metadata : {}) as Record<string, unknown>;
+  if (typeof metadata.assignedAgent === "string" && metadata.assignedAgent) return metadata.assignedAgent;
+  const direct = str(row.assigned_to ?? row.assignee_id ?? row.owner_agent_id ?? metadata.assignedTo ?? metadata.assignee ?? metadata.ownerAgentId ?? metadata.agentId);
+  if (direct && getAgent(direct)) return direct;
+  if (row.project_id && (row.owner_role || metadata.executionAgent)) {
+    return stepAgent({metadata, owner_role:str(row.owner_role)});
+  }
+  return direct;
+}
+
 export function taskItem(row: Record<string, unknown>, holderId?: string | null): CounterItem {
   const meta = (row.metadata && typeof row.metadata === "object" ? row.metadata : {}) as Record<string, unknown>;
-  const holder = holderId ?? (str(row.assigned_to ?? row.assignee_id ?? row.owner_agent_id ?? meta.assignedTo ?? meta.assignee ?? meta.ownerAgentId ?? meta.agentId) || null);
+  const holder = holderId ?? (taskAssignee(row) || null);
   const status = str(row.status).toUpperCase();
   const amount = row.amount ?? meta.amountSAR ?? null;
   return {

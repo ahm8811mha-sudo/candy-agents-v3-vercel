@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0c2136">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Orvanta">
+<meta name="robots" content="noindex,nofollow">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" sizes="180x180" href="/office-180.png">
+<link rel="icon" href="/office-192.png">
+<title>Orvanta</title>
+<script>if(window.navigator.standalone||matchMedia("(display-mode: standalone)").matches)location.replace("/office");</script>
+<style>
+@font-face{font-family:Cairo;font-weight:100 900;src:url('/fonts/cairo-arabic.woff2') format('woff2');font-display:swap}
+*{box-sizing:border-box}
+body{margin:0;background:#0c2136;color:#f4fcff;font:16px/1.8 Cairo,system-ui,sans-serif;min-height:100svh;display:grid;place-items:center;padding:calc(30px + env(safe-area-inset-top)) 24px calc(32px + env(safe-area-inset-bottom))}
+main{width:min(100%,475px)}img{width:90px;border-radius:22px;border:1px solid #ffffff37;box-shadow:0 6px 16px #0003}
+h1{margin:12px 0 0;font-size:30px;line-height:1.4}p{margin:8px 0;color:#b9d0de}ol{padding:0;list-style:none;counter-reset:item;margin:24px 0}
+li{border-top:1px solid #ffffff25;padding:14px 0;display:flex;gap:15px;align-items:baseline}
+li::before{counter-increment:item;content:counter(item,arabic-indic);font-size:22px;font-weight:bold;color:#68decb}
+a{color:#062139;text-decoration:none;min-height:54px;background:#67decd;display:flex;align-items:center;justify-content:center;border-radius:13px;font-weight:bold}small{display:block;color:#b9d0de;text-align:center;margin-top:12px}
+svg{vertical-align:middle;color:#7fe3d9}
+</style>
+</head>
+<body>
+<main>
+<img src="/office-180.png" alt="Orvanta">
+<h1>أورفانتا على آيفون</h1>
+<p>أضف المكتب إلى شاشتك الرئيسية وافتحه من أيقونة الشركة.</p>
+<ol>
+<li><span>افتح هذه الصفحة في <b>Safari</b> واضغط على <b>مشاركة</b> <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 9H4v13h16V9h-3M12 15V2M7 7l5-5 5 5"/></svg> من شريط الأدوات أو قائمة المزيد.</span></li>
+<li><span>اختر <b>إضافة إلى الشاشة الرئيسية</b>. مرّر قائمة المشاركة إلى الأسفل إذا لزم الأمر.</span></li>
+<li><span>فعّل <b>فتح كتطبيق ويب</b> واضغط <b>إضافة</b>، ثم افتح أيقونة Orvanta وسجّل دخولك.</span></li>
+</ol>
+<a href="/office">فتح المكتب الآن</a>
+<small>نسخة ويب تتطلب اتصالاً بالإنترنت وحساب الشركة.</small>
+</main>
+<script>if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});</script>
+</body></html>

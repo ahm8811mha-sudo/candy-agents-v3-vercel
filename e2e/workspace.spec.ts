@@ -101,6 +101,8 @@ test("mail review submits the exact text for internal review only",async({page})
     return r.fulfill({json:{ok:true,messages:actions.length?[fixture]:[],tasks:[],readiness:{database:true,realEmail:true,missingGmailKeys:[]}}});
   });
   await page.goto("/correspondence-center");
+  // Wait for the initial mocked mailbox load before filling controlled inputs on WebKit.
+  await expect(page.getByText(/قاعدة البيانات جاهزة/)).toBeVisible();
   for(const [label,value] of [["المستلم",fixture.toEmail],["الموضوع",fixture.subject],["النص",fixture.bodyText]]) {
     await page.getByRole("textbox",{name:label,exact:true}).fill(value);
   }
