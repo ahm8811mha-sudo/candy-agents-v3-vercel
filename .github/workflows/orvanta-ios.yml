@@ -30,12 +30,13 @@ jobs:
           xcrun simctl install "$device" build/Build/Products/Debug-iphonesimulator/CandyAgents.app
           echo "Selected device is $device"
           sleep 8
-          xcrun simctl launch --stdout="$RUNNER_TEMP/ios-out" --stderr="$RUNNER_TEMP/ios-err" "$device" com.orvanta.company.office
+          result=0
+          xcrun simctl launch "$device" com.orvanta.company.office || result=$?
           sleep 15
           xcrun simctl io "$device" screenshot office.png
-          if ! xcrun simctl terminate "$device" com.orvanta.company.office; then
-            cat "$RUNNER_TEMP/ios-err" | tail -40 || true
-            xcrun simctl spawn "$device" log show --last 1m --style compact --predicate 'process == "CandyAgents" OR eventMessage CONTAINS "com.orvanta.company.office"' | tail -50 || true
+          if [[ "$result" -ne 0 ]] || ! xcrun simctl terminate "$device" com.orvanta.company.office; then
+            plutil -p build/Build/Products/Debug-iphonesimulator/CandyAgents.app/Info.plist
+            xcrun simctl spawn "$device" log show --last 1m --style compact --predicate 'process == "CandyAgents" OR eventMessage CONTAINS "com.orvanta.company.office"' | tail -95 || true
             find ~/Library/Logs/DiagnosticReports -name 'CandyAgents*.ips' -exec head -60 {} \; || true
             exit 1
           fi
