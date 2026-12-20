@@ -37,7 +37,7 @@ function Delta({ value, unit }: { value: number | null; unit: string }) {
   return <span className={styles.delta} title="مقارنة بلقطة الأسبوع الماضي">{sign} {value === 0 ? "بلا تغيير" : `${num.format(Math.abs(value))}${unit}`} عن الأسبوع الماضي</span>;
 }
 
-export default function OfficeDashboard() {
+export default function OfficeDashboard({openPlan}:{openPlan?:()=>void}) {
   const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -93,7 +93,7 @@ export default function OfficeDashboard() {
         <a href="#office-action">يحتاج إجراء منك</a>
         <a href="#office-stuck">طابور المتعثر</a>
         <a href="#office-projects">المشاريع وخطواتها</a>
-        <a href="/office?view=plan">غرف المكتب الحي</a>
+        <Link href="/office?view=plan" onNavigate={event=>{if(openPlan){event.preventDefault();openPlan();}}}>غرف المكتب الحي</Link>
       </nav>
       <div className={styles.queues}>
       {/* 2. Needs action */}

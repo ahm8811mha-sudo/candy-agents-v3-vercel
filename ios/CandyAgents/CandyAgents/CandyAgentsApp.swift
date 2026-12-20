@@ -13,6 +13,7 @@ struct OrvantaApp: App {
 
 struct UnlockOffice: View {
     @Binding var locked: Bool
+    let automatic: Bool
     @Environment(\.scenePhase) private var phase
     @State private var waiting = false
 
@@ -23,7 +24,7 @@ struct UnlockOffice: View {
             Button("فتح المكتب") { Task { await unlock() } }
                 .buttonStyle(.borderedProminent).disabled(waiting)
         }
-        .task { await unlock() }
+        .task { if automatic { await unlock() } }
     }
 
     private func unlock() async {

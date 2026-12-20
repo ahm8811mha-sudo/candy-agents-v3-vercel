@@ -12,6 +12,7 @@ struct CompanyRequestView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
     @State private var locked = true
+    @State private var manualLock = false
     @State private var started = false
 
     var body: some View {
@@ -23,7 +24,7 @@ struct CompanyRequestView: View {
                     Menu {
                         ForEach(OfficeRoute.allCases) { route in Button(route.name) { client.open(route) } }
                         Button("تحديث") { client.browser.reload() }
-                        Button("قفل الشاشة") { locked = true }
+                        Button("قفل الشاشة") { manualLock = true; locked = true }
                     } label: { Label("Orvanta", systemImage: "square.grid.2x2").font(.headline) }
                     Spacer()
                     Button("ملخص الفريق") { client.showSummary = true }.disabled(client.loading || client.failed)
@@ -41,13 +42,14 @@ struct CompanyRequestView: View {
             .disabled(locked).accessibilityHidden(locked)
             if locked || phase != .active {
                 Color(uiColor: .systemBackground).ignoresSafeArea()
-                if locked { UnlockOffice(locked: $locked) }
+                if locked { UnlockOffice(locked: $locked, automatic: !manualLock) }
             }
         }
         .onChange(of: phase) { _, value in
             if value == .background { client.showSummary = false; locked = true }
         }
         .onChange(of: locked) { _, value in
+            if !value { manualLock = false }
             if !value && !started { started = true; client.open(.plan) }
         }
         .sheet(isPresented: $client.showSummary) {

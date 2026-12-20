@@ -194,7 +194,7 @@ export default function Headquarters({initialMode,initialDesk}:{initialMode:Mode
           <div className={s.legend}>{statuses.map(k=><span key={k} data-status={k}><i/>{statusText[k]} <b>{staff.filter(p=>p.status===k).length}</b></span>)}</div>
         </div>
       </section>}
-      <OfficeDashboard/>
+      <OfficeDashboard openPlan={()=>{switchTo("plan");window.scrollTo({top:0});}}/>
     </>}
     {mode!=="board" && data && <>
       <div className={s.grid}>
@@ -232,6 +232,6 @@ export default function Headquarters({initialMode,initialDesk}:{initialMode:Mode
         </section>}
       </section>
     </>}
-    <footer className={s.footer}>تُحدَّث حالات العمل كل ١٢ ثانية أثناء عرض الصفحة، ولا تعبّر عن حضور الموظف. {mode==="board"?"تُحدَّث مؤشرات العمليات كل دقيقة.":""}{!expired && <a href="/office?view=team">دليل الفريق</a>}</footer>
+    <footer className={s.footer}>تُحدَّث حالات العمل كل ١٢ ثانية أثناء عرض الصفحة، ولا تعبّر عن حضور الموظف. {mode==="board"?"تُحدَّث مؤشرات العمليات كل دقيقة.":""}{!expired && <Link href="/office?view=team" onNavigate={event=>{event.preventDefault();switchTo("team");window.scrollTo({top:0});}}>دليل الفريق</Link>}</footer>
   </main>;
 }

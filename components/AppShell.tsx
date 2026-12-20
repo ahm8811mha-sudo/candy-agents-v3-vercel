@@ -39,7 +39,7 @@ const rooms = [
   ["/office/governance", "المخاطر والحوكمة"],
 ] as const;
 
-/** All 10 company tools — displayed directly, never buried. */
+/** All company tools — displayed directly, never buried. */
 const secondary = [
   ["/inbox", "ملفات القرار التفصيلية"],
   ["/ideas", "الأفكار والدراسات"],
@@ -291,10 +291,10 @@ export default function AppShell({ children }: { children: ReactNode }) {
                 })}
               </nav>
 
-              {/* All 10 Company Tools — Always Visible */}
+              {/* Company Tools — Always Visible */}
               <nav aria-label="أدوات الشركة" className="space-y-0.5 border-t border-white/10 pt-4">
                 <div className="px-2.5 pb-1.5 text-[10px] font-bold tracking-wider text-slate-500">
-                  أدوات الشركة (10)
+                  أدوات الشركة ({secondary.length})
                 </div>
                 {secondary.map(([href, label]) => {
                   const active = pathname === href || pathname.startsWith(`${href}/`);
@@ -403,16 +403,17 @@ export default function AppShell({ children }: { children: ReactNode }) {
             <Link
               key={href}
               href={href}
+              aria-label={label}
               aria-current={active ? "page" : undefined}
               className={
-                "flex flex-col items-center gap-0.5 rounded-full px-2.5 py-1 text-[10px] font-bold transition " +
+                "flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-full py-1 text-[10px] font-bold transition " +
                 (active
                   ? "bg-slate-950 text-white dark:bg-white dark:text-slate-950"
                   : "text-slate-600 dark:text-slate-300")
               }
             >
               <Icon size={16} />
-              <span className="truncate max-w-[54px]">{label}</span>
+              <span className="max-w-full truncate">{href === "/decisions" ? "القرارات" : href === "/office" ? "المكتب" : label}</span>
             </Link>
           );
         })}
