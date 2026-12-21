@@ -66,7 +66,7 @@ const APPROVAL_CHAIN = [
 ] as const;
 
 const DEPARTMENT_ROOMS = [
-  { href: "/office/executive", name: "الإدارة التنفيذية", lead: "سلطان · ديوان · راصد · It" },
+  { href: "/office/executive", name: "الإدارة التنفيذية", lead: "سلطان · ديوان · راصد · It · لمى" },
   { href: "/office/finance", name: "قطاع المالية", lead: "عبدالرحمن · أمين" },
   { href: "/office/operations", name: "العمليات والإمداد", lead: "فهد · خالد" },
   { href: "/office/revenue", name: "قطاع الإيرادات", lead: "سارة · نورة" },

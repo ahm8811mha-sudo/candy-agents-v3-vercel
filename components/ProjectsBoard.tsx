@@ -66,7 +66,7 @@ type ProjectTask = {
 
 const AGENT_NAMES: Record<string, string> = {
   sultan: "سلطان", abdulrahman: "عبدالرحمن", noura: "نورة", fahad: "فهد", sara: "سارة", khalid: "خالد",
-  majed: "ماجد", rased: "راصد", ameen: "أمين", hares: "حارس", diwan: "ريان", it: "It",
+  majed: "ماجد", rased: "راصد", ameen: "أمين", hares: "حارس", diwan: "ريان", it: "It", lama: "لمى",
 };
 
 type Project = {

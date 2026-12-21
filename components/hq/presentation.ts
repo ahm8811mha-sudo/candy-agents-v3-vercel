@@ -23,6 +23,7 @@ const deskRoles = new Map([
   ["الاستراتيجية والفرص", "رصد الفرص"],
   ["مكتب المتابعة والفرز", "المتابعة والفرز"],
   ["التقنية والأمن", "البرمجة والأمن"],
+  ["مديرة التصميم والهوية البصرية", "التصميم والهوية"],
 ]);
 export function deskRole(p:Employee) {
   return deskRoles.get(p.title) ?? (p.title || p.department);

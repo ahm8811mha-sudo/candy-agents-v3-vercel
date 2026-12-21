@@ -253,6 +253,7 @@ const ADDRESS_NAMES: Array<{ id: string; pattern: string }> = [
   { id: "ameen", pattern: "امين" },
   { id: "hares", pattern: "حارس" },
   { id: "diwan", pattern: "ريان" },
+  { id: "lama", pattern: "لم[ىي]" },
 ];
 
 function normalizeAddress(text: string) {

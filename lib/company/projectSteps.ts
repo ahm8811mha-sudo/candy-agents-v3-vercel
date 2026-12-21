@@ -1255,6 +1255,7 @@ const AGENT_ROLE: Record<string, string> = {
   rased: "Strategy",
   ameen: "Accounting",
   sultan: "CEO",
+  lama: "Creative & Design Director",
 };
 
 export type AddStepInput = {
