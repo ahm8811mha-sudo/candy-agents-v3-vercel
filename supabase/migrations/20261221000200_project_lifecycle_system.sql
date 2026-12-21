@@ -149,6 +149,10 @@ create policy server_only_no_client_access
 grant select, insert, update, delete on table public.project_revisions to service_role;
 revoke all on table public.project_revisions from anon, authenticated, public;
 
+create or replace trigger "00_orvanta_require_recorded_approver"
+before insert or update on public.project_revisions
+for each row execute function public.orvanta_require_recorded_approver();
+
 -- 5. Project contacts directory (4 categories)
 create table if not exists public.project_contacts (
   id text primary key,
