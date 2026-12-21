@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { MAX_ATTACHMENT_BYTES, validateAttachmentInput, verifyMagicBytes } from "./workAttachments";
+import {
+  MAX_ATTACHMENT_BYTES,
+  validateAttachmentInput,
+  validateAttachmentMetadata,
+  verifyMagicBytes,
+} from "./workAttachments";
 
 const VALID_PDF = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF", "ascii");
 const VALID_PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
@@ -36,7 +41,7 @@ describe("workAttachments validation", () => {
     ).toThrow(/غير مسموح/);
   });
 
-  it("requires projectId or commandId and enforces max size", () => {
+  it("requires projectId or commandId and supports files up to 20 MB", () => {
     expect(() =>
       validateAttachmentInput({
         title: "Orphan PDF",
@@ -46,18 +51,28 @@ describe("workAttachments validation", () => {
       }),
     ).toThrow(/projectId/);
 
-    const valid = validateAttachmentInput({
+    const largePdfMeta = validateAttachmentMetadata({
       projectId: "proj-samt",
       commandId: "cmd-1",
       title: "خطة براند سَمْت",
       filename: "samt-plan.pdf",
       mimeType: "application/pdf",
-      buffer: VALID_PDF,
+      sizeBytes: 9_650_000,
       category: "master_plan",
       uploadedBy: "sultan",
     });
-    expect(valid.sizeBytes).toBe(VALID_PDF.length);
-    expect(valid.category).toBe("master_plan");
-    expect(MAX_ATTACHMENT_BYTES).toBe(15 * 1024 * 1024);
+    expect(largePdfMeta.sizeBytes).toBe(9_650_000);
+    expect(largePdfMeta.category).toBe("master_plan");
+    expect(MAX_ATTACHMENT_BYTES).toBe(20 * 1024 * 1024);
+
+    expect(() =>
+      validateAttachmentMetadata({
+        projectId: "proj-samt",
+        title: "Too large",
+        filename: "huge.pdf",
+        mimeType: "application/pdf",
+        sizeBytes: 21 * 1024 * 1024,
+      }),
+    ).toThrow(/20 ميجابايت/);
   });
 });

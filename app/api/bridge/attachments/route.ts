@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { AGENT_BRIDGE_HEADER, CHAIRMAN_DIGEST_HEADER, authorizeBridgeHeaders } from "@/lib/security/agentBridgeAuth";
-import { createWorkAttachment, deleteWorkAttachment, listWorkAttachments } from "@/lib/company/workAttachments";
+import {
+  createWorkAttachment,
+  deleteWorkAttachment,
+  finalizeWorkAttachmentUpload,
+  listWorkAttachments,
+  prepareWorkAttachmentUpload,
+} from "@/lib/company/workAttachments";
 import { appendWorkEvent } from "@/lib/company/workEvents";
 
 export const dynamic = "force-dynamic";
@@ -17,6 +23,34 @@ function gate(req: NextRequest) {
   return null;
 }
 
+const categorySchema = z.enum(["master_plan", "design", "deliverable", "reference"]).optional();
+
+const prepareUploadSchema = z.object({
+  action: z.literal("prepare_upload"),
+  projectId: z.string().trim().min(2).max(160).optional(),
+  commandId: z.string().trim().min(2).max(160).optional(),
+  title: z.string().trim().min(2).max(200),
+  filename: z.string().trim().min(1).max(200).optional(),
+  mimeType: z.string().trim().min(3).max(80),
+  sizeBytes: z.number().int().positive(),
+  category: categorySchema,
+  uploadedBy: z.string().trim().min(2).max(80).optional(),
+});
+
+const finalizeUploadSchema = z.object({
+  action: z.literal("finalize_upload"),
+  attachmentId: z.string().trim().min(4).max(160),
+  storagePath: z.string().trim().min(4).max(500),
+  projectId: z.string().trim().min(2).max(160).optional(),
+  commandId: z.string().trim().min(2).max(160).optional(),
+  title: z.string().trim().min(2).max(200),
+  filename: z.string().trim().min(1).max(200).optional(),
+  mimeType: z.string().trim().min(3).max(80),
+  sizeBytes: z.number().int().positive(),
+  category: categorySchema,
+  uploadedBy: z.string().trim().min(2).max(80).optional(),
+});
+
 const jsonUploadSchema = z.object({
   projectId: z.string().trim().min(2).max(160).optional(),
   commandId: z.string().trim().min(2).max(160).optional(),
@@ -24,7 +58,7 @@ const jsonUploadSchema = z.object({
   filename: z.string().trim().min(1).max(200).optional(),
   mimeType: z.string().trim().min(3).max(80),
   contentBase64: z.string().min(4),
-  category: z.enum(["master_plan", "design", "deliverable", "reference"]).optional(),
+  category: categorySchema,
   uploadedBy: z.string().trim().min(2).max(80).optional(),
 });
 
@@ -45,7 +79,14 @@ export async function GET(req: NextRequest) {
   }
 }
 
-/** Master key: upload a PDF or image attachment via multipart/form-data or JSON base64. */
+/**
+ * Master key: upload a PDF or image attachment.
+ * - For files up to 20 MB (bypassing Vercel 4.5 MB limit):
+ *   1) POST JSON { action: "prepare_upload", ... } -> signedUrl
+ *   2) PUT raw bytes to signedUrl
+ *   3) POST JSON { action: "finalize_upload", attachmentId, storagePath, ... }
+ * - For small files (<= 3.5 MB): direct multipart/form-data or JSON contentBase64.
+ */
 export async function POST(req: NextRequest) {
   const denied = gate(req);
   if (denied) return denied;
@@ -78,19 +119,52 @@ export async function POST(req: NextRequest) {
         uploadedBy,
       });
     } else {
-      const parsed = jsonUploadSchema.parse(await req.json().catch(() => ({})));
-      const cleanB64 = parsed.contentBase64.replace(/^data:[^;]+;base64,/i, "").trim();
-      const buffer = Buffer.from(cleanB64, "base64");
-      attachment = await createWorkAttachment({
-        projectId: parsed.projectId,
-        commandId: parsed.commandId,
-        title: parsed.title,
-        filename: parsed.filename || parsed.title,
-        mimeType: parsed.mimeType,
-        buffer,
-        category: parsed.category,
-        uploadedBy: parsed.uploadedBy || "bridge",
-      });
+      const rawJson = await req.json().catch(() => ({})) as Record<string, unknown>;
+
+      if (rawJson.action === "prepare_upload") {
+        const parsed = prepareUploadSchema.parse(rawJson);
+        const upload = await prepareWorkAttachmentUpload({
+          projectId: parsed.projectId,
+          commandId: parsed.commandId,
+          title: parsed.title,
+          filename: parsed.filename || parsed.title,
+          mimeType: parsed.mimeType,
+          sizeBytes: parsed.sizeBytes,
+          category: parsed.category,
+          uploadedBy: parsed.uploadedBy || "bridge",
+        });
+        return NextResponse.json({ ok: true, upload }, { status: 200 });
+      }
+
+      if (rawJson.action === "finalize_upload") {
+        const parsed = finalizeUploadSchema.parse(rawJson);
+        attachment = await finalizeWorkAttachmentUpload({
+          attachmentId: parsed.attachmentId,
+          storagePath: parsed.storagePath,
+          projectId: parsed.projectId,
+          commandId: parsed.commandId,
+          title: parsed.title,
+          filename: parsed.filename || parsed.title,
+          mimeType: parsed.mimeType,
+          sizeBytes: parsed.sizeBytes,
+          category: parsed.category,
+          uploadedBy: parsed.uploadedBy || "bridge",
+        });
+      } else {
+        const parsed = jsonUploadSchema.parse(rawJson);
+        const cleanB64 = parsed.contentBase64.replace(/^data:[^;]+;base64,/i, "").trim();
+        const buffer = Buffer.from(cleanB64, "base64");
+        attachment = await createWorkAttachment({
+          projectId: parsed.projectId,
+          commandId: parsed.commandId,
+          title: parsed.title,
+          filename: parsed.filename || parsed.title,
+          mimeType: parsed.mimeType,
+          buffer,
+          category: parsed.category,
+          uploadedBy: parsed.uploadedBy || "bridge",
+        });
+      }
     }
 
     await appendWorkEvent({

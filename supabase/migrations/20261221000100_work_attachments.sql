@@ -1,5 +1,6 @@
 -- File attachments (PDFs and images) linked to projects and/or Chairman commands.
 -- Additive and idempotent. Server-only table: no client role can read or write it.
+-- Supports both Supabase Storage objects (storage_path, up to 20 MB) and small inline base64 fallback.
 -- Viewing/downloading goes through the owner-authenticated /api/attachments/[id] route;
 -- uploading goes through the master bridge /api/bridge/attachments route.
 
@@ -11,12 +12,14 @@ create table if not exists public.work_attachments (
   title text not null,
   filename text not null,
   mime_type text not null check (mime_type in ('application/pdf', 'image/png', 'image/jpeg', 'image/webp')),
-  size_bytes integer not null check (size_bytes > 0 and size_bytes <= 15728640),
+  size_bytes integer not null check (size_bytes > 0 and size_bytes <= 20971520),
   category text not null default 'deliverable' check (category in ('master_plan', 'design', 'deliverable', 'reference')),
   uploaded_by text not null,
-  content_base64 text not null,
+  storage_path text,
+  content_base64 text,
   created_at timestamptz not null default now(),
-  constraint work_attachments_target_check check (project_id is not null or command_id is not null)
+  constraint work_attachments_target_check check (project_id is not null or command_id is not null),
+  constraint work_attachments_payload_check check (storage_path is not null or content_base64 is not null)
 );
 
 create index if not exists work_attachments_project_idx

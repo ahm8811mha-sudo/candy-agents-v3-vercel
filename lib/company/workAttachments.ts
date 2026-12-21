@@ -1,6 +1,8 @@
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { getTenantId } from "@/lib/tenant";
 
+export const ATTACHMENTS_BUCKET = "orvanta-attachments";
+
 export const ALLOWED_ATTACHMENT_MIMES = new Set([
   "application/pdf",
   "image/png",
@@ -17,7 +19,7 @@ export const ALLOWED_ATTACHMENT_CATEGORIES = new Set([
 
 export type AttachmentCategory = "master_plan" | "design" | "deliverable" | "reference";
 
-export const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024; // 15 MB
+export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024; // 20 MB
 
 export type WorkAttachmentMeta = {
   id: string;
@@ -46,28 +48,28 @@ type AttachmentRow = {
   category: string;
   uploaded_by: string;
   created_at: string;
-  content_base64?: string;
+  storage_path?: string | null;
+  content_base64?: string | null;
 };
 
 const META_COLUMNS =
   "id,tenant_id,project_id,command_id,title,filename,mime_type,size_bytes,category,uploaded_by,created_at";
 
+function extForMime(mimeType: string): string {
+  if (mimeType === "application/pdf") return "pdf";
+  if (mimeType === "image/png") return "png";
+  if (mimeType === "image/jpeg") return "jpg";
+  return "webp";
+}
+
 export function sanitizeFilename(raw: string, mimeType: string): string {
   const cleaned = raw
-    .replace(/[\/\0<>:"|?*]/g, "_")
+    .replace(/[\\/\0<>:"|?*]/g, "_")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 180);
   if (cleaned) return cleaned;
-  const ext =
-    mimeType === "application/pdf"
-      ? "pdf"
-      : mimeType === "image/png"
-        ? "png"
-        : mimeType === "image/jpeg"
-          ? "jpg"
-          : "webp";
-  return `attachment.${ext}`;
+  return `attachment.${extForMime(mimeType)}`;
 }
 
 export function verifyMagicBytes(buffer: Buffer, mimeType: string): boolean {
@@ -97,13 +99,13 @@ export function verifyMagicBytes(buffer: Buffer, mimeType: string): boolean {
   return false;
 }
 
-export function validateAttachmentInput(input: {
+export function validateAttachmentMetadata(input: {
   projectId?: string | null;
   commandId?: string | null;
   title: string;
   filename: string;
   mimeType: string;
-  buffer: Buffer;
+  sizeBytes: number;
   category?: string;
   uploadedBy?: string;
 }) {
@@ -120,14 +122,12 @@ export function validateAttachmentInput(input: {
   if (!ALLOWED_ATTACHMENT_MIMES.has(mimeType)) {
     throw new Error("نوع الملف غير مسموح. الأنواع المسموحة: PDF, PNG, JPEG, WEBP فقط.");
   }
-  if (input.buffer.length <= 0) {
-    throw new Error("الملف فارغ.");
+  const sizeBytes = Math.floor(Number(input.sizeBytes));
+  if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) {
+    throw new Error("الملف فارغ أو حجمه غير صالح.");
   }
-  if (input.buffer.length > MAX_ATTACHMENT_BYTES) {
-    throw new Error("حجم الملف يتجاوز الحد الأقصى المسموح (15 ميجابايت).");
-  }
-  if (!verifyMagicBytes(input.buffer, mimeType)) {
-    throw new Error("محتوى الملف لا يطابق نوعه المعلن (MIME mismatch).");
+  if (sizeBytes > MAX_ATTACHMENT_BYTES) {
+    throw new Error("حجم الملف يتجاوز الحد الأقصى المسموح (20 ميجابايت).");
   }
   const rawCategory = (input.category || "deliverable").trim().toLowerCase();
   const category: AttachmentCategory = ALLOWED_ATTACHMENT_CATEGORIES.has(rawCategory)
@@ -142,9 +142,31 @@ export function validateAttachmentInput(input: {
     title,
     filename,
     mimeType,
-    sizeBytes: input.buffer.length,
+    sizeBytes,
     category,
     uploadedBy,
+  };
+}
+
+export function validateAttachmentInput(input: {
+  projectId?: string | null;
+  commandId?: string | null;
+  title: string;
+  filename: string;
+  mimeType: string;
+  buffer: Buffer;
+  category?: string;
+  uploadedBy?: string;
+}) {
+  const meta = validateAttachmentMetadata({
+    ...input,
+    sizeBytes: input.buffer.length,
+  });
+  if (!verifyMagicBytes(input.buffer, meta.mimeType)) {
+    throw new Error("محتوى الملف لا يطابق نوعه المعلن (MIME mismatch).");
+  }
+  return {
+    ...meta,
     contentBase64: input.buffer.toString("base64"),
   };
 }
@@ -171,9 +193,137 @@ function toMeta(row: AttachmentRow): WorkAttachmentMeta {
 function isMissingTableError(error: unknown): boolean {
   const msg = error && typeof error === "object" && "message" in error ? String((error as { message?: unknown }).message) : "";
   const code = error && typeof error === "object" && "code" in error ? String((error as { code?: unknown }).code) : "";
-  return code === "42P01" || code === "PGRST205" || /work_attachments/i.test(msg) && /does not exist|schema cache/i.test(msg);
+  return code === "42P01" || code === "PGRST205" || (/work_attachments/i.test(msg) && /does not exist|schema cache/i.test(msg));
 }
 
+async function ensureAttachmentsBucket(client: NonNullable<ReturnType<typeof getSupabaseAdmin>>) {
+  const { data: bucket, error: getErr } = await client.storage.getBucket(ATTACHMENTS_BUCKET);
+  if (bucket && !getErr) return;
+  const { error: createErr } = await client.storage.createBucket(ATTACHMENTS_BUCKET, {
+    public: false,
+    fileSizeLimit: MAX_ATTACHMENT_BYTES,
+    allowedMimeTypes: Array.from(ALLOWED_ATTACHMENT_MIMES),
+  });
+  if (createErr && !/already exists/i.test(createErr.message || "")) {
+    throw new Error(`تعذر تهيئة حاوية المرفقات: ${createErr.message}`);
+  }
+}
+
+function buildStoragePath(tenantId: string, scopeId: string, attachmentId: string, mimeType: string): string {
+  const safeTenant = tenantId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64) || "default";
+  const safeScope = scopeId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80) || "general";
+  return `${safeTenant}/${safeScope}/${attachmentId}.${extForMime(mimeType)}`;
+}
+
+/**
+ * Step 1 of large-file upload (up to 20 MB): issues a short-lived signed upload URL
+ * directly to private Supabase Storage, bypassing Vercel's 4.5 MB function payload limit.
+ */
+export async function prepareWorkAttachmentUpload(
+  input: {
+    projectId?: string | null;
+    commandId?: string | null;
+    title: string;
+    filename: string;
+    mimeType: string;
+    sizeBytes: number;
+    category?: string;
+    uploadedBy?: string;
+  },
+  tenantId = getTenantId(),
+) {
+  const client = getSupabaseAdmin();
+  if (!client) throw new Error("يتطلب قاعدة البيانات.");
+  const meta = validateAttachmentMetadata(input);
+  await ensureAttachmentsBucket(client);
+  const attachmentId = `att-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const storagePath = buildStoragePath(
+    tenantId,
+    meta.projectId || meta.commandId || "general",
+    attachmentId,
+    meta.mimeType,
+  );
+  const { data, error } = await client.storage.from(ATTACHMENTS_BUCKET).createSignedUploadUrl(storagePath);
+  if (error || !data?.signedUrl) {
+    throw new Error(`تعذر إنشاء رابط الرفع الموقّع: ${error?.message || "unknown"}`);
+  }
+  return {
+    attachmentId,
+    storagePath,
+    bucket: ATTACHMENTS_BUCKET,
+    signedUrl: data.signedUrl,
+    token: data.token,
+    mimeType: meta.mimeType,
+    filename: meta.filename,
+    sizeBytes: meta.sizeBytes,
+  };
+}
+
+/**
+ * Step 2 of large-file upload: verifies the uploaded object exists in private Storage
+ * and records its metadata row in public.work_attachments.
+ */
+export async function finalizeWorkAttachmentUpload(
+  input: {
+    attachmentId: string;
+    storagePath: string;
+    projectId?: string | null;
+    commandId?: string | null;
+    title: string;
+    filename: string;
+    mimeType: string;
+    sizeBytes: number;
+    category?: string;
+    uploadedBy?: string;
+  },
+  tenantId = getTenantId(),
+): Promise<WorkAttachmentMeta> {
+  const client = getSupabaseAdmin();
+  if (!client) throw new Error("يتطلب قاعدة البيانات.");
+  const meta = validateAttachmentMetadata(input);
+  const safeTenant = tenantId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64) || "default";
+  const storagePath = input.storagePath.trim();
+  if (!storagePath.startsWith(`${safeTenant}/`) || storagePath.includes("..")) {
+    throw new Error("مسار التخزين غير صالح.");
+  }
+  const attachmentId = input.attachmentId.trim();
+  if (!/^att-[a-z0-9-]+$/i.test(attachmentId)) {
+    throw new Error("معرّف المرفق غير صالح.");
+  }
+
+  // Verify the uploaded file exists in Supabase Storage before inserting metadata.
+  const { data: signed, error: signErr } = await client.storage
+    .from(ATTACHMENTS_BUCKET)
+    .createSignedUrl(storagePath, 60);
+  if (signErr || !signed?.signedUrl) {
+    throw new Error("الملف غير موجود في التخزين بعد؛ أتمّ الرفع على الرابط الموقّع أولاً.");
+  }
+
+  const now = new Date().toISOString();
+  const { data, error } = await client
+    .from("work_attachments")
+    .insert({
+      id: attachmentId,
+      tenant_id: tenantId,
+      project_id: meta.projectId,
+      command_id: meta.commandId,
+      title: meta.title,
+      filename: meta.filename,
+      mime_type: meta.mimeType,
+      size_bytes: meta.sizeBytes,
+      category: meta.category,
+      uploaded_by: meta.uploadedBy,
+      storage_path: storagePath,
+      content_base64: null,
+      created_at: now,
+    })
+    .select(META_COLUMNS)
+    .single();
+  if (error) throw error;
+  return toMeta(data as AttachmentRow);
+}
+
+/** Direct upload for small files (<= 4 MB through serverless); prefers Storage, falls back to base64. */
 export async function createWorkAttachment(
   input: {
     projectId?: string | null;
@@ -192,6 +342,29 @@ export async function createWorkAttachment(
   const validated = validateAttachmentInput(input);
   const id = `att-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const now = new Date().toISOString();
+
+  let storagePath: string | null = null;
+  try {
+    await ensureAttachmentsBucket(client);
+    const candidatePath = buildStoragePath(
+      tenantId,
+      validated.projectId || validated.commandId || "general",
+      id,
+      validated.mimeType,
+    );
+    const { error: uploadErr } = await client.storage
+      .from(ATTACHMENTS_BUCKET)
+      .upload(candidatePath, input.buffer, {
+        contentType: validated.mimeType,
+        upsert: false,
+      });
+    if (!uploadErr) {
+      storagePath = candidatePath;
+    }
+  } catch {
+    storagePath = null;
+  }
+
   const { data, error } = await client
     .from("work_attachments")
     .insert({
@@ -205,7 +378,8 @@ export async function createWorkAttachment(
       size_bytes: validated.sizeBytes,
       category: validated.category,
       uploaded_by: validated.uploadedBy,
-      content_base64: validated.contentBase64,
+      storage_path: storagePath,
+      content_base64: storagePath ? null : validated.contentBase64,
       created_at: now,
     })
     .select(META_COLUMNS)
@@ -253,15 +427,20 @@ export async function listWorkAttachments(
   return ((data || []) as AttachmentRow[]).map(toMeta);
 }
 
-export async function getWorkAttachmentBinary(
+export async function getWorkAttachmentAccess(
   id: string,
   tenantId = getTenantId(),
-): Promise<{ meta: WorkAttachmentMeta; buffer: Buffer } | null> {
+  download = false,
+): Promise<
+  | { kind: "redirect"; signedUrl: string; meta: WorkAttachmentMeta }
+  | { kind: "binary"; buffer: Buffer; meta: WorkAttachmentMeta }
+  | null
+> {
   const client = getSupabaseAdmin();
   if (!client) return null;
   const { data, error } = await client
     .from("work_attachments")
-    .select(`${META_COLUMNS},content_base64`)
+    .select(`${META_COLUMNS},storage_path,content_base64`)
     .eq("tenant_id", tenantId)
     .eq("id", id)
     .maybeSingle();
@@ -271,8 +450,20 @@ export async function getWorkAttachmentBinary(
   }
   if (!data) return null;
   const row = data as AttachmentRow;
+  const meta = toMeta(row);
+
+  if (row.storage_path) {
+    const { data: signed, error: signErr } = await client.storage
+      .from(ATTACHMENTS_BUCKET)
+      .createSignedUrl(row.storage_path, 300, download ? { download: meta.filename } : undefined);
+    if (signErr || !signed?.signedUrl) {
+      throw new Error("تعذر توليد رابط معاينة المرفق.");
+    }
+    return { kind: "redirect", signedUrl: signed.signedUrl, meta };
+  }
+
   const buffer = Buffer.from(row.content_base64 || "", "base64");
-  return { meta: toMeta(row), buffer };
+  return { kind: "binary", buffer, meta };
 }
 
 export async function deleteWorkAttachment(
@@ -286,7 +477,12 @@ export async function deleteWorkAttachment(
     .delete()
     .eq("tenant_id", tenantId)
     .eq("id", id)
-    .select("id");
+    .select("id,storage_path");
   if (error) throw error;
-  return Array.isArray(data) && data.length > 0;
+  const rows = (data || []) as Array<{ id: string; storage_path?: string | null }>;
+  const paths = rows.map((r) => r.storage_path).filter((p): p is string => Boolean(p));
+  if (paths.length > 0) {
+    await client.storage.from(ATTACHMENTS_BUCKET).remove(paths).catch(() => undefined);
+  }
+  return rows.length > 0;
 }
