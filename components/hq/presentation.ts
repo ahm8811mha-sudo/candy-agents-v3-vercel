@@ -9,6 +9,25 @@ export type Mode = keyof typeof modes;
 export const viewFor = (raw?:string):Mode => raw==="board" || raw==="team" ? raw : "plan";
 
 export const displayName = (p:Employee)=>p.id==="owner"?"مكتبك":p.id==="it"?"التقنية":p.name;
+// Short forms are keyed by the approved title so a change of position cannot
+// silently reuse the previous occupant's label. The directory shows the full text.
+const deskRoles = new Map([
+  ["رئيس مجلس الإدارة", "رئيس المجلس"],
+  ["الرئيس التنفيذي وعضو مجلس الإدارة", "الرئيس التنفيذي"],
+  ["قائد قطاع المالية", "قائد المالية"],
+  ["قائد قطاع العمليات والإمداد", "قائد العمليات"],
+  ["قائدة قطاع الإيرادات", "قائدة الإيرادات"],
+  ["قائد قطاع الامتثال والعلاقات الحكومية", "قائد الامتثال"],
+  ["المخاطر والحوكمة (مستقل)", "حوكمة ومخاطر"],
+  ["المشتريات والموردون", "المشتريات"],
+  ["الاستراتيجية والفرص", "رصد الفرص"],
+  ["مكتب المتابعة والفرز", "المتابعة والفرز"],
+  ["التقنية والأمن", "البرمجة والأمن"],
+]);
+export function deskRole(p:Employee) {
+  return deskRoles.get(p.title) ?? (p.title || p.department);
+}
+
 export function officeTime(value?:string|null, includeDate=false){
   if(!value || !Number.isFinite(Date.parse(value))) return "غير مسجّل";
   return new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn",{
@@ -21,7 +40,7 @@ export function employeeHref(p:Employee) {
 }
 export function matchEmployee(p:Employee,term:string){
   const norm=(s:string)=>s.normalize("NFD").replace(/[\u064b-\u065f]/g,"").toLowerCase().trim();
-  return norm([p.name,displayName(p),p.department,p.title,p.id].join(" ")).includes(norm(term));
+  return norm([p.name,displayName(p),deskRole(p),p.department,p.title,p.id].join(" ")).includes(norm(term));
 }
 export function latestActivity(floor:Floor) {
   const seen=new Set<string>();

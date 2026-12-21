@@ -1,17 +1,17 @@
 import { memo } from "react";
 import Link from "next/link";
 import type { Employee, Floor } from "../LiveOfficeFloor";
-import { statusText } from "./presentation";
+import { deskRole, displayName, statusText } from "./presentation";
 import styles from "./Headquarters.module.css";
 
 // Coordinates use the same physical orientation in both reading directions.
 export const SEATS = [
-  ["hares",99,94,"#42566b"],["abdulrahman",273,94,"#3d7180"],
-  ["sultan",447,94,"#234872"],["owner",621,94,"#9c7243"],
-  ["majed",440,267,"#8c624b"],["ameen",606,267,"#4b7473"],
-  ["noura",440,389,"#a16867"],["sara",606,389,"#3e625d"],
-  ["fahad",440,511,"#407b77"],["khalid",606,511,"#42435c"],
-  ["it",440,633,"#4967a0"],["rased",606,633,"#654e66"],
+  ["hares",99,82,"#42566b"],["abdulrahman",273,82,"#3d7180"],
+  ["sultan",447,82,"#234872"],["owner",621,82,"#9c7243"],
+  ["majed",440,251,"#8c624b"],["ameen",606,251,"#4b7473"],
+  ["noura",440,373,"#a16867"],["sara",606,373,"#3e625d"],
+  ["fahad",440,495,"#407b77"],["khalid",606,495,"#42435c"],
+  ["it",440,617,"#4967a0"],["rased",606,617,"#654e66"],
   ["diwan",145,610,"#305079"],
 ] as const;
 
@@ -144,9 +144,10 @@ export default function FloorPlan({floor,selected,show}:{floor:Floor;selected:st
     return person ? [{person,x,y,coat}] : [];
   });
   return <div className={styles.drawing} dir="ltr" role="group" aria-label="مخطط مكاتب الموظفين">
-    <svg viewBox="0 0 720 800" width="720" height="800" aria-hidden="true">
-      <Architecture/>
-      {occupants.map(({person,x,y,coat})=><Station key={person.id} id={person.id} x={x} y={y} coat={coat} active={person.status==="working"}/>)}
+    <svg viewBox="0 0 720 980" width="720" height="980" aria-hidden="true">
+      {/* Add vertical room for each title without stretching the people or desks. */}
+      <g transform="scale(1 1.225)"><Architecture/></g>
+      {occupants.map(({person,x,y,coat})=><Station key={person.id} id={person.id} x={x} y={y*1.225} coat={coat} active={person.status==="working"}/>)}
     </svg>
     <Link href="/meetings" dir="rtl" className={styles.meeting}>قاعة الاجتماعات</Link>
     <span dir="rtl" className={styles.reception}>الاستقبال</span>
@@ -155,11 +156,14 @@ export default function FloorPlan({floor,selected,show}:{floor:Floor;selected:st
 }
 
 function Seat({person,x,y,selected,show}:{person:Employee;x:number;y:number;selected:boolean;show:(id:string)=>void}){
-  const label=person.id==="owner"?"مكتبك":person.id==="it"?"التقنية":person.name;
+  const label=displayName(person);
   return <button type="button" dir="rtl" className={styles.station+(person.id==="owner"?"":" ov-deskbtn")}
     style={{left:(x/720*100)+"%",top:(y/800*100)+"%"}}
-    data-status={person.status} aria-label={label+"، "+statusText[person.status]} title={person.title}
+    data-status={person.status} aria-label={label+"، "+statusText[person.status]+"، "+person.title} title={person.title}
     aria-pressed={selected} onClick={()=>show(person.id)}>
-    <span><i aria-hidden="true"/>{label}</span>
+    <span className={styles.nameplate}>
+      <strong><i aria-hidden="true"/>{label}</strong>
+      <small>{deskRole(person)}</small>
+    </span>
   </button>;
 }

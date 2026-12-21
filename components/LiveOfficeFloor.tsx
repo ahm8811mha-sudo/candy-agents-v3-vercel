@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { RefreshCw } from "lucide-react";
 import CounterDrilldown from "./CounterDrilldown";
@@ -56,10 +56,11 @@ function Desk({ person, selected, onSelect }: { person: Employee; selected: bool
   </button>;
 }
 
-export function Panel({ person }: { person: Employee | undefined }) {
+export function Panel({ person, children }: { person: Employee | undefined; children?: ReactNode }) {
   if (!person) return <section className="ov-section ov-panel"><h2>اختر مكتباً</h2><p className="ov-empty">اضغط على أي موظف لترى ما يعمل عليه الآن، وطابوره، وما أنجزه.</p></section>;
   return <section className="ov-section ov-panel" aria-live="polite">
     <h2><span className="ov-avatar" aria-hidden>{person.name.slice(0, 1)}</span><span>{person.name}<small style={{ display: "block" }}>{person.title} · {person.department}</small></span></h2>
+    {children}
     <CounterDrilldown key={person.id} compact label={`عدّادات ${person.name}`} counters={[
       { key: "open", label: "مفتوح", items: person.kpiItems?.open || [], empty: "لا عمل مفتوح." },
       { key: "overdue", label: "متأخر", items: person.kpiItems?.overdue || [], empty: "لا شيء متأخر." },

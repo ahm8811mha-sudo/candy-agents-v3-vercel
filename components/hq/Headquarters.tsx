@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import {useCallback,useEffect,useRef,useState} from "react";
+import {getAgent} from "@/lib/company/agents";
 import OfficeDashboard from "../OfficeDashboard";
 import {CompanyCounters,Panel,type Employee,type Floor} from "../LiveOfficeFloor";
 import FloorPlan from "./FloorPlan";
@@ -71,12 +72,18 @@ function Icon({kind}:{kind:Mode|"reload"|"expand"|"shrink"}) {
 }
 
 function Details({person,back}:{person:Employee;back:()=>void}){
+  const responsibilities=getAgent(person.id)?.responsibilities;
   return <div className={s.details}>
     <div className={s.focusTitle}>
       <span data-status={person.status}><i/>{statusText[person.status]}</span>
       <button type="button" onClick={back}>رجوع</button>
     </div>
-    <Panel person={person}/>
+    <Panel person={person}>
+      {responsibilities && responsibilities.length>0 && <div className={s.duties}>
+        <h3>المسؤوليات</h3>
+        <ul aria-label="المسؤوليات">{responsibilities.map(duty=><li key={duty}>{duty}</li>)}</ul>
+      </div>}
+    </Panel>
     <div className={s.detailLinks}>
       <Link className={s.primary} href={employeeHref(person)}>{person.id==="owner"?"ملف قراراتك":"إصدار أمر إلى "+displayName(person)}</Link>
       {person.sector && person.sector!=="board" && <Link href={"/office/"+person.sector}>غرفة القطاع</Link>}
@@ -103,7 +110,8 @@ function Team({staff,show,selected}:{staff:Employee[];show:(id:string)=>void;sel
     </div>
     <div className={s.keyline}><span>الموظف والمهمة الحالية</span><span>مفتوح</span><span>متأخر</span></div>
     {rows.map(person=><button type="button" key={person.id} data-status={person.status} className={s.teamRow} onClick={()=>show(person.id)} aria-pressed={selected===person.id}>
-      <span><strong><i/>{displayName(person)}</strong><small>{person.current?.title || person.title}</small>
+      <span><strong><i/>{displayName(person)}<span className={s.jobTitle}>{person.title}</span></strong>
+        {person.current?.title && <small>{person.current.title}</small>}
         <span className={s.meter}><span style={{width:100*person.queue.length/max+"%"}}/></span></span>
       <b>{person.queue.length}</b><b className={person.kpis?.overdue ? s.warn:undefined}>{person.kpis?.overdue??"–"}</b>
     </button>)}
