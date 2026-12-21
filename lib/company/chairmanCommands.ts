@@ -19,6 +19,7 @@ import {
   type SpendChainState,
 } from "./spendChain";
 import { appendWorkEvent } from "./workEvents";
+import { assignReferenceNumbers, buildCommandTracking, nextReferenceNumber } from "./commandTracking";
 
 export type CommandStepStatus = "PENDING" | "DONE" | "BLOCKED";
 export type CommandStepKind = "INTERNAL" | "EXTERNAL" | "SPEND" | "DECISION";
@@ -87,6 +88,12 @@ export type ChairmanCommand = {
   priority?: CommandPriority;
   decision?: CommandDecision | null;
   triage?: CommandTriage | null;
+  /** رقم المعاملة: ORV-CMD-001, ... Sequential, never reused or changed. */
+  referenceNumber?: string | null;
+  /** Employee the command currently sits with after a handoff; derived when unset. */
+  currentHolderAgentId?: string | null;
+  /** موعد الإنجاز المتوقع set by the employee (set_eta). */
+  expectedCompletionAt?: string | null;
 };
 
 export type CommandHistoryEntry = { at: string; by: string; action: string; note: string; evidence?: string | null; stepId?: string | null };
@@ -102,30 +109,64 @@ function missingTable(error: { code?: string; message?: string } | null) {
   return /42P01|PGRST205|does not exist|schema cache|Could not find the table/i.test(text);
 }
 
+let referenceColumnMissing = false;
+
+function missingColumn(error: { code?: string; message?: string } | null) {
+  const text = `${error?.code || ""} ${error?.message || ""}`;
+  return /42703|PGRST204|reference_seq/i.test(text) && /reference_seq|column/i.test(text);
+}
+
 async function persistCommand(command: ChairmanCommand) {
   const client = getSupabaseAdmin();
   if (!client) return;
-  const { error } = await client.from("chairman_commands").upsert({
+  const row: Record<string, unknown> = {
     id: command.id,
     tenant_id: getTenantId(),
     status: command.status,
     owner_agent_id: command.ownerAgentId,
     payload: command,
     updated_at: command.updatedAt,
-  }, { onConflict: "id" });
+  };
+  // The DB trigger assigns the next transaction number on insert and keeps it afterwards.
+  const withColumn = !referenceColumnMissing;
+  let data: unknown = null;
+  let error: { code?: string; message?: string } | null = null;
+  const upserted = client.from("chairman_commands").upsert(row, { onConflict: "id" }) as unknown as PromiseLike<{ error: { code?: string; message?: string } | null }> & {
+    select?: (columns: string) => PromiseLike<{ data: unknown; error: { code?: string; message?: string } | null }> & { maybeSingle?: () => PromiseLike<{ data: unknown; error: { code?: string; message?: string } | null }> };
+  };
+  if (withColumn && typeof upserted.select === "function") {
+    const selected = upserted.select("reference_seq");
+    const result = typeof selected.maybeSingle === "function" ? await selected.maybeSingle() : await selected;
+    data = Array.isArray(result.data) ? result.data[0] ?? null : result.data;
+    error = result.error;
+  } else {
+    ({ error } = await upserted);
+  }
+  if (error && withColumn && missingColumn(error)) {
+    // Migration not applied yet: keep saving the command; numbers are derived on read.
+    referenceColumnMissing = true;
+    return persistCommand(command);
+  }
   if (error && !missingTable(error)) {
     const failure = new Error("تعذر حفظ الأمر في قاعدة البيانات؛ لم يُعتمد التغيير.") as Error & { durable: boolean };
     failure.durable = true;
     throw failure;
   }
+  const seq = (data as { reference_seq?: number | null } | null)?.reference_seq;
+  if (typeof seq === "number" && seq > 0) command.referenceNumber = `ORV-CMD-${String(seq).padStart(3, "0")}`;
 }
 
 export async function hydrateChairmanCommands() {
   // Refresh on every request: the DB is the source of truth, not this instance's memory.
   const client = getSupabaseAdmin();
   if (!client) return;
-  const { data, error } = await client.from("chairman_commands").select("payload").eq("tenant_id", getTenantId())
+  let { data, error }: { data: unknown[] | null; error: { code?: string; message?: string } | null } = await client.from("chairman_commands").select(referenceColumnMissing ? "payload" : "payload, reference_seq").eq("tenant_id", getTenantId())
     .order("updated_at", { ascending: false }).limit(500);
+  if (error && !referenceColumnMissing && missingColumn(error)) {
+    referenceColumnMissing = true;
+    ({ data, error } = await client.from("chairman_commands").select("payload").eq("tenant_id", getTenantId())
+      .order("updated_at", { ascending: false }).limit(500));
+  }
   if (error) {
     if (missingTable(error)) return;
     throw new Error("تعذر قراءة الأوامر من قاعدة البيانات.");
@@ -134,6 +175,8 @@ export async function hydrateChairmanCommands() {
   for (const row of data || []) {
     const payload = (row as { payload?: ChairmanCommand }).payload;
     if (!payload?.id) continue;
+    const seq = (row as { reference_seq?: number | null }).reference_seq;
+    if (typeof seq === "number" && seq > 0) payload.referenceNumber = `ORV-CMD-${String(seq).padStart(3, "0")}`;
     if (normalizeCommand(payload)) migrated.push(payload);
     const index = store.findIndex((item) => item.id === payload.id);
     if (index === -1) {
@@ -142,6 +185,8 @@ export async function hydrateChairmanCommands() {
     }
     if (payload.updatedAt >= store[index].updatedAt) store[index] = payload;
   }
+  // Commands without a stored number (before the tracking migration) are numbered in memory by createdAt.
+  assignReferenceNumbers(store);
   // A command stored before the decision step existed is saved once in its new shape.
   for (const command of migrated) {
     try { await persistCommand(command); } catch { /* the next write retries */ }
@@ -513,6 +558,8 @@ async function closeDiwan(command: ChairmanCommand, evidence: string) {
 }
 
 export async function issueChairmanCommand(text: string, options: { now?: string; priority?: "LOW" | "MEDIUM" | "HIGH" | "URGENT"; assignee?: string | null } = {}): Promise<ChairmanCommand> {
+  // Numbering continues after every stored command, not only this instance's memory.
+  await hydrateChairmanCommands().catch(() => undefined);
   const commandText = text.trim();
   if (commandText.length < 3) throw new Error("الأمر قصير.");
   const route = routeChairmanCommand(commandText, { assignee: options.assignee });
@@ -586,6 +633,7 @@ export async function issueChairmanCommand(text: string, options: { now?: string
   await trackWithDiwan(command);
   command.updatedAt = nowIso();
   store.unshift(command);
+  command.referenceNumber = command.referenceNumber || nextReferenceNumber(store.filter((item) => item !== command));
   try {
     const task = await createTask({
       title: `أمر: ${command.text.slice(0, 70)}`,
@@ -606,6 +654,25 @@ export async function issueChairmanCommand(text: string, options: { now?: string
 
 export function listChairmanCommands(): ChairmanCommand[] {
   return [...store].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+/** Tracking fields every bridge poll row carries (رقم المعاملة، واقف عند، الموعد، المسار، الملاحظات). */
+function trackingSummary(command: ChairmanCommand) {
+  if (!parseStoredReference(command)) assignReferenceNumbers(store);
+  const tracking = buildCommandTracking(command);
+  return {
+    referenceNumber: tracking.referenceNumber,
+    currentHolder: tracking.currentHolder,
+    stage: tracking.stage,
+    stageLabel: tracking.stageLabel,
+    expectedCompletionAt: tracking.expectedCompletionAt,
+    expectedCompletionSource: tracking.expectedCompletionSource,
+    dueAt: command.dueAt,
+    scheduleState: tracking.scheduleState,
+    scheduleLabel: tracking.scheduleLabel,
+    timeline: tracking.timeline,
+    employeeNotes: tracking.employeeNotes,
+  };
 }
 
 export type CommandPollStatus = "open" | "closed" | "all";
@@ -636,6 +703,7 @@ export function listOpenCommandsSince(since: string, options: { includeClosed?: 
       updatedAt: command.updatedAt,
       // The default poll keeps its original shape; the full view adds the closing facts.
       ...(extras ? { currentStep: command.currentStep, createdAt: command.createdAt, closedAt: command.closedAt, resultReport: command.resultReport } : {}),
+      ...trackingSummary(command),
     }));
 }
 
@@ -842,6 +910,74 @@ export async function updateChairmanCommand(agentId: string, commandId: string, 
   return command;
 }
 
+export type CommandTrackingAction = {
+  action: "add_note" | "handoff" | "set_eta";
+  note?: string;
+  /** handoff: the employee who holds the command from now on (id or Arabic name). */
+  to?: string;
+  /** set_eta: ISO timestamp of the expected completion. */
+  expectedCompletionAt?: string;
+};
+
+export const COMMAND_TRACKING_ACTIONS = ["add_note", "handoff", "set_eta"] as const;
+
+function employeeIdOrName(value: string | undefined) {
+  const raw = (value || "").trim();
+  if (!raw) return null;
+  const lower = raw.toLowerCase();
+  if (EMPLOYEE_IDS.has(lower)) return lower;
+  const normalized = normalizeAddress(raw);
+  const found = COMPANY_AGENTS.find((agent) => agent.id !== "owner" && (normalizeAddress(agent.name) === normalized || normalized.startsWith(normalizeAddress(agent.name) + " ")));
+  return found?.id || null;
+}
+
+/**
+ * Tracking actions from the bridge: an employee note, a handoff to another
+ * employee, or an expected completion time. Each is appended to the history,
+ * so it shows in مسار المعاملة and ملاحظات الموظفين. Nothing is deleted.
+ */
+export async function trackChairmanCommand(agentId: string, commandId: string, input: CommandTrackingAction): Promise<ChairmanCommand> {
+  await refreshCommand(commandId);
+  const command = getChairmanCommand(commandId) || store.find((item) => item.referenceNumber && item.referenceNumber.toUpperCase() === commandId.trim().toUpperCase());
+  if (!command) throw new Error("الأمر غير موجود.");
+  const involved = command.ownerAgentId === agentId || command.collaborators.includes(agentId) || agentId === "diwan" || agentId === "sultan"
+    || command.currentHolderAgentId === agentId || command.steps.some((step) => step.ownerAgentId === agentId);
+  if (!involved) throw new Error("هذا الأمر ليس في نطاق هذا الموظف.");
+  const note = (input.note || "").trim();
+  const before = command.status;
+  if (input.action === "add_note") {
+    if (note.length < 3) throw new Error("أضف ملاحظة.");
+    record(command, agentId, "add_note", note, before);
+  } else if (input.action === "handoff") {
+    if (command.status === "CLOSED") throw new Error("الأمر مغلق؛ أعد فتحه قبل التحويل.");
+    const target = employeeIdOrName(input.to);
+    if (!target) throw new Error("حدّد الموظف المحوَّل إليه (to).");
+    if (note.length < 3) throw new Error("اكتب سبب التحويل.");
+    const from = currentHolderForHandoff(command);
+    if (target === from) throw new Error("الأمر واقف عند هذا الموظف أصلاً.");
+    command.currentHolderAgentId = target;
+    if (!command.collaborators.includes(target)) command.collaborators = [...command.collaborators, target];
+    record(command, agentId, "handoff", `تم التحويل من ${agentName(from)} إلى ${agentName(target)}: ${note}`, before);
+  } else if (input.action === "set_eta") {
+    const at = Date.parse(input.expectedCompletionAt || "");
+    if (!Number.isFinite(at)) throw new Error("expectedCompletionAt يجب أن يكون تاريخاً بصيغة ISO.");
+    command.expectedCompletionAt = new Date(at).toISOString();
+    const riyadh = new Intl.DateTimeFormat("ar-SA-u-nu-latn", { timeZone: "Asia/Riyadh", dateStyle: "medium", timeStyle: "short" }).format(new Date(at));
+    record(command, agentId, "set_eta", `موعد الإنجاز المتوقع: ${riyadh} بتوقيت الرياض${note ? ` — ${note}` : ""}`, before);
+  } else {
+    throw new Error("إجراء تتبع غير معروف (add_note أو handoff أو set_eta).");
+  }
+  command.resultReport = command.status === "CLOSED" ? command.resultReport : reportFor(command);
+  await persistCommand(command);
+  return command;
+}
+
+function currentHolderForHandoff(command: ChairmanCommand) {
+  if (command.currentHolderAgentId) return command.currentHolderAgentId;
+  if (command.triage?.status === "PENDING") return "diwan";
+  return command.steps.find((step) => step.status !== "DONE" && step.kind === "INTERNAL")?.ownerAgentId || command.ownerAgentId;
+}
+
 /** The step whose evidence is Sultan's recommendation, if the command has one. */
 export function recommendationFor(command: ChairmanCommand): string | null {
   const step = [...command.steps].reverse().find((item) => item.status === "DONE" && /توصية/.test(item.title) && item.evidence);
@@ -1007,8 +1143,21 @@ export async function settleChairmanCommandForSpend(approvalId: string, decision
 export function publicCommandStatus(command: ChairmanCommand, nowInput?: unknown) {
   // Also used as an Array.map callback, so the second argument can be an index.
   const now = nowInput instanceof Date ? nowInput : new Date();
+  if (!parseStoredReference(command)) assignReferenceNumbers(store.includes(command) ? store : [command, ...store]);
+  const tracking = buildCommandTracking(command, now);
   return {
     id: command.id,
+    referenceNumber: tracking.referenceNumber,
+    currentHolder: tracking.currentHolder,
+    stage: tracking.stage,
+    stageLabel: tracking.stageLabel,
+    expectedCompletionAt: tracking.expectedCompletionAt,
+    expectedCompletionSource: tracking.expectedCompletionSource,
+    scheduleState: tracking.scheduleState,
+    scheduleLabel: tracking.scheduleLabel,
+    timeline: tracking.timeline,
+    employeeNotes: tracking.employeeNotes,
+    tracking,
     subject: command.text,
     status: command.status,
     ownerAgentId: command.ownerAgentId,
@@ -1031,6 +1180,10 @@ export function publicCommandStatus(command: ChairmanCommand, nowInput?: unknown
     sla: commandSla(command, now),
     history: (command.history || []).slice(-20),
   };
+}
+
+function parseStoredReference(command: ChairmanCommand) {
+  return /^ORV-CMD-\d+$/.test(command.referenceNumber || "");
 }
 
 export function _clearChairmanCommands() {

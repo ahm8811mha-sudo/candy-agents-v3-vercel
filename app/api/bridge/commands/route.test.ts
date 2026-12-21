@@ -42,7 +42,9 @@ describe("GET /api/bridge/commands", () => {
         ownerAgentId: "khalid",
       }),
     ]);
-    expect(Object.keys(body.commands[0]).sort()).toEqual(["id", "ownerAgentId", "status", "subject", "updatedAt"]);
+    // The original five fields stay; tracking fields (رقم المعاملة and the trail) are added.
+    expect(Object.keys(body.commands[0])).toEqual(expect.arrayContaining(["id", "ownerAgentId", "status", "subject", "updatedAt"]));
+    expect(body.commands[0].referenceNumber).toBe("ORV-CMD-001");
     const again = await poll(since, { "x-agent-bridge-key": env.AGENT_BRIDGE_KEY });
     expect(await again.json()).toEqual(body);
   });
