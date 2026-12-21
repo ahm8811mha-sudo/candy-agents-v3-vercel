@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 /**
  * Project steps: who owns each one, what may run without a decision, and what
  * has gone quiet.
@@ -1528,7 +1529,7 @@ export async function createBridgeProject(input: CreateBridgeProjectInput, tenan
     projectId = String(existingProject.id);
     projectNumber = existingProject.project_number ?? null;
   } else {
-    projectId = `project-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    projectId = randomUUID();
     const { data: inserted, error: insertError } = await client
       .from("projects")
       .insert({
