@@ -26,6 +26,7 @@ import {
   AlertTriangle,
   CalendarClock,
   Search,
+  Archive,
 } from "lucide-react";
 import type { ChairmanCategory, HonestySummary, TaskExecutionState } from "@/lib/company/executionHonesty";
 import { chairmanActionLabels, executionStateLabels } from "@/lib/company/executionHonesty";
@@ -35,6 +36,8 @@ import ExecutionProofView from "./ExecutionProofView";
 import WorkAttachmentsPanel from "./WorkAttachmentsPanel";
 import type { WorkAttachmentMeta } from "@/lib/company/workAttachments";
 import { roleLabel, statusLabel } from "@/lib/i18n/arLabels";
+import { isCanceledProject, splitCanceledProjects, NO_ACTIVE_PROJECTS_TEXT } from "@/lib/ui/canceledProjects";
+import canceledStyles from "./CanceledProjects.module.css";
 
 type ProjectTask = {
   id: string;
@@ -106,6 +109,8 @@ export default function ProjectsBoard() {
   const [error, setError] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  // Cancelled projects are a read-only archive behind their own icon; the main list shows the rest.
+  const [showCanceled, setShowCanceled] = useState(false);
   const [decisions, setDecisions] = useState<Array<{ id: string; title: string; amountSAR: number | null; status: string; approvalStatus: string; fileHref: string; project: { id: string } | null }>>([]);
   useEffect(() => {
     fetch("/api/company/decisions-file", { cache: "no-store" }).then((res) => res.json()).then((json) => { if (json?.ok) setDecisions(json.decisions || []); }).catch(() => undefined);
@@ -136,17 +141,27 @@ export default function ProjectsBoard() {
     void load();
   }, [load]);
 
+  const { current: currentProjects, canceled: canceledProjects } = useMemo(() => splitCanceledProjects(projects), [projects]);
+  const archiveView = showCanceled && canceledProjects.length > 0;
+
   // Deep links from the decision desk and the idea board open a project directly.
+  // A link to a cancelled project opens the cancelled archive so the project is still reachable.
   useEffect(() => {
     const requested = new URLSearchParams(window.location.search).get("project");
     if (requested) setSelectedId(requested);
   }, []);
+  useEffect(() => {
+    if (!selectedId) return;
+    const target = projects.find((project) => project.id === selectedId);
+    if (target && isCanceledProject(target)) setShowCanceled(true);
+  }, [projects, selectedId]);
 
   const shown = useMemo(() => {
+    const pool = archiveView ? canceledProjects : currentProjects;
     const needle = query.trim();
-    if (!needle) return projects;
-    return projects.filter((project) => project.name.includes(needle) || project.tasks.some((task) => task.title.includes(needle)));
-  }, [projects, query]);
+    if (!needle) return pool;
+    return pool.filter((project) => project.name.includes(needle) || project.tasks.some((task) => task.title.includes(needle)));
+  }, [archiveView, canceledProjects, currentProjects, query]);
 
   const selected = useMemo(
     () => shown.find((project) => project.id === selectedId) || shown[0] || null,
@@ -154,11 +169,11 @@ export default function ProjectsBoard() {
   );
 
   const portfolio = useMemo(() => {
-    const waitingOwner = projects.reduce((sum, p) => sum + p.summary.planReady, 0);
-    const overdue = projects.reduce((sum, p) => sum + p.overdueCount, 0);
-    const waitingFunding = projects.reduce((sum, p) => sum + p.summary.waitingFunding, 0);
-    return { count: projects.length, waitingOwner, overdue, waitingFunding };
-  }, [projects]);
+    const waitingOwner = currentProjects.reduce((sum, p) => sum + p.summary.planReady, 0);
+    const overdue = currentProjects.reduce((sum, p) => sum + p.overdueCount, 0);
+    const waitingFunding = currentProjects.reduce((sum, p) => sum + p.summary.waitingFunding, 0);
+    return { count: currentProjects.length, waitingOwner, overdue, waitingFunding };
+  }, [currentProjects]);
 
   async function updateTask(task: ProjectTask, status: string, progressPercent: number) {
     setBusyTask(task.id);
@@ -209,9 +224,26 @@ export default function ProjectsBoard() {
             كل مشروع نشأ عن قرار معتمد، بخطواته ومسؤوليها ومواعيدها. ينفّذ كل موظف خطواته ويغلقها بدليل، ويراجعها سلطان أو قائد المشروع بعد الإنجاز. لا ينتظرك إلا الصرف والإرسال الخارجي باسمك والتوقيع القانوني.
           </p>
         </div>
+        <div className={canceledStyles.headActions}>
+        {canceledProjects.length > 0 && (
+          <button
+            type="button"
+            className={`secondary-btn btn-sm ${canceledStyles.archiveBtn} ${archiveView ? canceledStyles.archiveBtnOn : ""}`}
+            aria-pressed={archiveView}
+            aria-controls="projects-canceled-archive"
+            aria-label={`المشاريع الملغية (${canceledProjects.length.toLocaleString("ar-SA-u-nu-latn")}) — أرشيف للقراءة فقط`}
+            title="المشاريع الملغية (أرشيف للقراءة فقط)"
+            data-testid="projects-canceled-toggle"
+            onClick={() => { setShowCanceled((v) => !v); setSelectedId(null); }}
+          >
+            <Archive size={15} aria-hidden />
+            <span className={canceledStyles.archiveCount}>{canceledProjects.length.toLocaleString("ar-SA-u-nu-latn")}</span>
+          </button>
+        )}
         <button className="secondary-btn btn-sm" onClick={() => void load()} aria-label="تحديث">
           {loading ? <Loader2 className="spin" size={14} /> : <RefreshCw size={14} />} تحديث
         </button>
+        </div>
       </header>
 
       <div className="decide-summary">
@@ -238,7 +270,15 @@ export default function ProjectsBoard() {
         </div>
       )}
 
-      {projects.length > 0 && (
+      {!loading && !error && projects.length > 0 && currentProjects.length === 0 && !archiveView && (
+        <div className="empty-state" style={{ minHeight: 120 }} data-testid="projects-no-active">
+          <FolderKanban size={30} />
+          <strong>{NO_ACTIVE_PROJECTS_TEXT}</strong>
+          <span>المشاريع الملغية محفوظة في أرشيف للقراءة فقط، وتفتحها من أيقونة الأرشيف أعلى الصفحة.</span>
+        </div>
+      )}
+
+      {projects.length > 0 && (currentProjects.length > 0 || archiveView) && (
         <>
           <label className="decide-search decide-search--wide">
             <Search size={15} aria-hidden />
@@ -252,8 +292,17 @@ export default function ProjectsBoard() {
             />
           </label>
 
+          {archiveView && (
+            <p id="projects-canceled-archive" className={canceledStyles.archiveNote} role="note" data-testid="projects-canceled-note">
+              <Archive size={14} aria-hidden /> المشاريع الملغية ({canceledProjects.length.toLocaleString("ar-SA-u-nu-latn")}) · أرشيف للقراءة فقط. اضغط أيقونة الأرشيف مرة أخرى للعودة إلى المشاريع النشطة.
+            </p>
+          )}
+
           <div className="decide-desk">
-            <div className="decide-queue" role="listbox" aria-label="قائمة المشاريع">
+            <div className="decide-queue" role="listbox" aria-label={archiveView ? "قائمة المشاريع الملغية" : "قائمة المشاريع"} data-testid={archiveView ? "projects-canceled-list" : "projects-current-list"}>
+              {shown.length === 0 && (
+                <p className="notice">{query.trim() ? "لا نتائج مطابقة للبحث." : archiveView ? "لا توجد مشاريع ملغية." : NO_ACTIVE_PROJECTS_TEXT}</p>
+              )}
               {shown.map((project) => (
                 <button
                   key={project.id}

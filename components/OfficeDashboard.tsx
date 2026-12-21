@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { RefreshCw } from "lucide-react";
+import { Archive, RefreshCw } from "lucide-react";
+import { splitCanceledProjects, NO_ACTIVE_PROJECTS_TEXT } from "@/lib/ui/canceledProjects";
 import type { OfficeDashboard as Dashboard, Tone } from "@/lib/company/officeDashboard";
 import styles from "./OfficeDashboard.module.css";
 
@@ -41,6 +42,9 @@ export default function OfficeDashboard({openPlan}:{openPlan?:()=>void}) {
   const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  // Cancelled projects are a read-only archive behind their own icon; the main list shows the rest.
+  const [showCanceled, setShowCanceled] = useState(false);
+  const { current: currentProjects, canceled: canceledProjects } = useMemo(() => splitCanceledProjects(data?.projects ?? []), [data]);
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -124,8 +128,16 @@ export default function OfficeDashboard({openPlan}:{openPlan?:()=>void}) {
 
       {/* 5. Drill-down */}
       <section id="office-projects" className={styles.panel} aria-labelledby="ops-projects">
-        <header className={styles.panelHead}><h2 id="ops-projects">المشاريع وخطواتها</h2><Link className={styles.link} href="/projects">كل المشاريع</Link></header>
-        {data.projects.length ? <ul className={styles.list}>{data.projects.map((p) => <li key={p.id} className={`${styles.project} ${toneClass(p.tone)}`}>
+        <header className={styles.panelHead}>
+          <h2 id="ops-projects">المشاريع وخطواتها</h2>
+          <div className={styles.headActions}>
+            {canceledProjects.length > 0 ? <button type="button" className={styles.archiveBtn} aria-expanded={showCanceled} aria-controls="office-canceled-projects" aria-label={`المشاريع الملغية (${num.format(canceledProjects.length)}) — أرشيف للقراءة فقط`} title="المشاريع الملغية (أرشيف للقراءة فقط)" data-testid="office-canceled-toggle" onClick={() => setShowCanceled((v) => !v)}>
+              <Archive size={15} aria-hidden /><span className={styles.archiveCount}>{num.format(canceledProjects.length)}</span>
+            </button> : null}
+            <Link className={styles.link} href="/projects">كل المشاريع</Link>
+          </div>
+        </header>
+        {currentProjects.length ? <ul className={styles.list} data-testid="office-current-projects">{currentProjects.map((p) => <li key={p.id} className={`${styles.project} ${toneClass(p.tone)}`}>
           <details>
             <summary>
               <span className={styles.projTop}><strong>{p.number != null ? `#${p.number} ` : ""}{p.name}</strong><span className={styles.badge + " " + (p.active ? styles.tone_ok : styles.tone_none)}>{p.statusLabel}</span></span>
@@ -140,7 +152,26 @@ export default function OfficeDashboard({openPlan}:{openPlan?:()=>void}) {
             {p.spend.length ? <ul className={styles.steps}>{p.spend.map((s) => <li key={s.id} className={s.stuck ? styles.tone_late : styles.tone_wait}><i className={`${styles.dot} ${s.stuck ? styles.tone_late : styles.tone_wait}`} aria-hidden /><span className={styles.stepMain}><span>طلب صرف: {s.subject}</span><span className={styles.muted}>{money(s.amountSAR)} · عند {s.holderName}</span></span><Link className={styles.link} href={s.href}>ملف الصرف</Link></li>)}</ul> : null}
             <p className={styles.projLinks}><Link className={styles.cta} href={p.href}>افتح المشروع</Link><Link className={styles.link} href="/decisions">قرارات المشاريع</Link></p>
           </details>
-        </li>)}</ul> : <p className={styles.empty}>{DASH}</p>}
+        </li>)}</ul> : <p className={styles.empty}>{NO_ACTIVE_PROJECTS_TEXT}</p>}
+        {showCanceled && canceledProjects.length > 0 ? <div id="office-canceled-projects" className={styles.archivePanel} data-testid="office-canceled-projects">
+          <p className={styles.archiveTitle}><Archive size={14} aria-hidden /> المشاريع الملغية ({num.format(canceledProjects.length)}) · أرشيف للقراءة فقط</p>
+          <ul className={styles.list}>{canceledProjects.map((p) => <li key={p.id} className={`${styles.project} ${toneClass(p.tone)}`}>
+          <details>
+            <summary>
+              <span className={styles.projTop}><strong>{p.number != null ? `#${p.number} ` : ""}{p.name}</strong><span className={styles.badge + " " + (p.active ? styles.tone_ok : styles.tone_none)}>{p.statusLabel}</span></span>
+              <span className={styles.bar} aria-label={`التقدم ${p.progress}%`}><i style={{ width: `${Math.max(0, Math.min(100, p.progress))}%` }} /></span>
+              <span className={styles.muted}>{p.archived ? `${p.archiveNote || "ملغى بأمر المالك"} · أرشيف للقراءة فقط · الميزانية المعتمدة 0 ر.س` : null}{p.archived ? null : `${num.format(p.progress)}% · ${num.format(p.counts.done)}/${num.format(p.counts.total)} منجزة`}{p.archived ? null : p.counts.overdue ? ` · ${num.format(p.counts.overdue)} متأخرة` : ""}{p.counts.stuck ? ` · ${num.format(p.counts.stuck)} موقوفة` : ""}</span>
+            </summary>
+            <ul className={styles.steps}>{p.steps.map((s) => <li key={s.id} className={toneClass(s.tone)}>
+              <i className={`${styles.dot} ${toneClass(s.tone)}`} aria-hidden />
+              <span className={styles.stepMain}><span>{s.title}</span><span className={styles.muted}>{s.statusLabel} · {s.ownerName}{s.dueDate ? ` · الموعد ${when(s.dueDate)}` : ""}</span>{s.holdNote ? <span className={styles.holdNote}>«{s.holdNote}»</span> : null}</span>
+              <Link className={styles.link} href={s.href}>{s.hrefLabel}</Link>
+            </li>)}</ul>
+            {p.spend.length ? <ul className={styles.steps}>{p.spend.map((s) => <li key={s.id} className={s.stuck ? styles.tone_late : styles.tone_wait}><i className={`${styles.dot} ${s.stuck ? styles.tone_late : styles.tone_wait}`} aria-hidden /><span className={styles.stepMain}><span>طلب صرف: {s.subject}</span><span className={styles.muted}>{money(s.amountSAR)} · عند {s.holderName}</span></span><Link className={styles.link} href={s.href}>ملف الصرف</Link></li>)}</ul> : null}
+            <p className={styles.projLinks}><Link className={styles.cta} href={p.href}>افتح المشروع</Link><Link className={styles.link} href="/decisions">قرارات المشاريع</Link></p>
+          </details>
+        </li>)}</ul>
+        </div> : null}
       </section>
     </> : null}
   </section>;

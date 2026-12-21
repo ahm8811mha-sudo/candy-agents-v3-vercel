@@ -1,0 +1,6 @@
+/* Dedicated "cancelled projects" archive icon — Spatial Glass Light + Dark, RTL safe. */
+.headActions { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.archiveBtn { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding-inline: 12px; border-radius: 999px; }
+.archiveBtnOn { border-color: var(--ov-primary, var(--primary, #2563eb)); background: var(--ov-primary-soft, rgba(37, 99, 235, 0.12)); }
+.archiveCount { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; font-size: 11px; font-weight: 800; background: var(--ov-primary-soft, rgba(100, 116, 139, 0.18)); color: inherit; font-variant-numeric: tabular-nums; }
+.archiveNote { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; padding: 10px 14px; border: 1px dashed var(--ov-line, var(--line, #cbd5e1)); border-radius: 14px; font-size: 12.5px; line-height: 1.8; background: var(--ov-surface-2, transparent); }
