@@ -245,6 +245,7 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json({ ok: true, result });
   } catch (error) {
-    return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "تعذر تنفيذ الإجراء." }, { status: 400 });
+    const msg = error instanceof Error ? error.message : (error && typeof error === "object" && "message" in error ? String((error as { message?: unknown }).message) : "تعذر تنفيذ الإجراء.");
+    return NextResponse.json({ ok: false, error: msg }, { status: 400 });
   }
 }
