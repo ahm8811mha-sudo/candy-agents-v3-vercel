@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import ChairmanCommandComposer, { type IssuedCommand } from "./ChairmanCommandComposer";
+import WorkAttachmentsPanel from "./WorkAttachmentsPanel";
+import type { WorkAttachmentMeta } from "@/lib/company/workAttachments";
 
 type Station = { id: string; title: string; ownerName: string; kind: string; status: string };
 type BoardCommand = IssuedCommand & {
@@ -11,6 +13,7 @@ type BoardCommand = IssuedCommand & {
   dueAt?: string;
   sla?: { label: string; overdue: boolean; level: number };
   history?: Array<{ at: string; by: string; action: string; note: string }>;
+  attachments?: WorkAttachmentMeta[];
 };
 const PRIORITY: Record<string, string> = { URGENT: "عاجل", HIGH: "عالٍ", MEDIUM: "متوسط", LOW: "منخفض" };
 const when = new Intl.DateTimeFormat("ar-SA-u-nu-latn", { timeZone: "Asia/Riyadh", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -152,6 +155,7 @@ export default function ChairmanCommandBoard({ initialAssignee }: { initialAssig
               <div><dt>العوائق</dt><dd>{command.blockers?.length ? command.blockers.join(" · ") : "لا عوائق"}</dd></div>
               <div><dt>النتيجة والدليل</dt><dd className="command-result">{command.resultReport || "لا نتيجة بعد."}</dd></div>
             </dl>
+            <WorkAttachmentsPanel attachments={command.attachments || []} compact />
             {command.history?.length ? <details className="ov-muted"><summary>سجل الأمر ({command.history.length})</summary><ul className="ov-list" style={{ marginTop: 8 }}>{command.history.slice().reverse().slice(0, 10).map((entry, index) => <li key={entry.at + index}><span>{entry.note}</span><small>{fmt(entry.at)} · {entry.by}</small></li>)}</ul></details> : null}
           </article>
         ))}

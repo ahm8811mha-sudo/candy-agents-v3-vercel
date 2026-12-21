@@ -93,4 +93,22 @@ describe("bridge keys", () => {
     });
     expect(missing).toMatchObject({ ok: false, presented: false, status: 401 });
   });
+
+  it("authorizes /api/bridge/attachments with master bridge key only", () => {
+    const ok = authorizeBridgeHeaders({
+      pathname: "/api/bridge/attachments",
+      agentBridgeKey: "master-key",
+      chairmanDigestKey: null,
+      env: { NODE_ENV: "test", AGENT_BRIDGE_KEY: "master-key", AGENT_BRIDGE_KEY_SULTAN: "sultan-key" },
+    });
+    expect(ok).toEqual({ ok: true, scope: "master" });
+
+    const denied = authorizeBridgeHeaders({
+      pathname: "/api/bridge/attachments",
+      agentBridgeKey: "sultan-key",
+      chairmanDigestKey: null,
+      env: { NODE_ENV: "test", AGENT_BRIDGE_KEY: "master-key", AGENT_BRIDGE_KEY_SULTAN: "sultan-key" },
+    });
+    expect(denied.ok).toBe(false);
+  });
 });

@@ -1450,3 +1450,192 @@ export async function correctStep(input: { taskId: string; revokeApprovalBy?: st
   if (updateError) throw updateError;
   return { taskId: task.id, title: task.title, owner: stepAgent(task), previous: { status, progress: progressNow }, status: nextStatus, progress: progressNow, message: done.join("؛ ") + "." };
 }
+
+export type CreateBridgeProjectStepInput = {
+  title: string;
+  ownerAgentId: string;
+  status?: "TODO" | "IN_PROGRESS" | "IN_REVIEW" | "DONE";
+  note?: string;
+  description?: string;
+  dueDate?: string;
+  deliverablePath?: string;
+  executionKind?: "INTERNAL" | "REAL_WORLD";
+  priority?: "LOW" | "MEDIUM" | "HIGH";
+};
+
+export type CreateBridgeProjectInput = {
+  name: string;
+  description?: string;
+  ownerAgentId: string;
+  sourceCommandId?: string;
+  budgetSAR?: 0;
+  steps?: CreateBridgeProjectStepInput[];
+  actor: string;
+};
+
+/**
+ * Creates a non-spend (0 SAR) project via the master bridge, optionally with
+ * initial department steps. Never bypasses the owner-decision spend gate:
+ * budget and approved_budget are always 0, approval_status is null, and any
+ * future spend > 0 must still go through openProjectSpendStep + owner decision.
+ *
+ * Idempotent by sourceCommandId (or exact active project name): retrying returns
+ * the existing project and adds any missing steps by title.
+ */
+export async function createBridgeProject(input: CreateBridgeProjectInput, tenantId = getTenantId()) {
+  const client = getSupabaseAdmin();
+  if (!client) throw new Error("يتطلب قاعدة البيانات.");
+  if (input.budgetSAR !== undefined && input.budgetSAR !== 0) {
+    throw new Error("إنشاء مشروع عبر الجسر متاح للمشاريع غير المالية فقط (0 ر.س). أي صرف يتطلب قرار رئيس مجلس الإدارة.");
+  }
+  const name = input.name.trim().slice(0, 240);
+  if (name.length < 3) throw new Error("اسم المشروع قصير.");
+  const description = (input.description || name).trim().slice(0, 2000);
+  const sourceCommandId = input.sourceCommandId?.trim() || null;
+  const strategicDirection = sourceCommandId ? `command:${sourceCommandId}` : `owner:${input.ownerAgentId}`;
+  const now = new Date().toISOString();
+
+  // Check for existing live project (idempotency)
+  let existingProject: { id: string; project_number: number | null; status: string } | null = null;
+  if (sourceCommandId) {
+    const { data, error } = await client
+      .from("projects")
+      .select("id,project_number,status")
+      .eq("tenant_id", tenantId)
+      .eq("strategic_direction", strategicDirection)
+      .neq("status", "CANCELLED")
+      .maybeSingle();
+    if (error) throw error;
+    if (data) existingProject = data as { id: string; project_number: number | null; status: string };
+  }
+  if (!existingProject) {
+    const { data, error } = await client
+      .from("projects")
+      .select("id,project_number,status")
+      .eq("tenant_id", tenantId)
+      .eq("name", name)
+      .neq("status", "CANCELLED")
+      .maybeSingle();
+    if (error) throw error;
+    if (data) existingProject = data as { id: string; project_number: number | null; status: string };
+  }
+
+  let projectId: string;
+  let projectNumber: number | null = null;
+  let created = false;
+
+  if (existingProject) {
+    projectId = String(existingProject.id);
+    projectNumber = existingProject.project_number ?? null;
+  } else {
+    projectId = `project-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const { data: inserted, error: insertError } = await client
+      .from("projects")
+      .insert({
+        id: projectId,
+        tenant_id: tenantId,
+        name,
+        request: description,
+        status: "ACTIVE",
+        approval_status: null,
+        budget: 0,
+        approved_budget: 0,
+        financial_snapshot: {
+          budgetSAR: 0,
+          nonSpend: true,
+          ownerAgentId: input.ownerAgentId,
+          sourceCommandId,
+          source: "bridge-create-project",
+          createdBy: input.actor,
+        },
+        risk_level: "LOW",
+        strategic_direction: strategicDirection,
+        created_at: now,
+        updated_at: now,
+      })
+      .select("id,project_number")
+      .single();
+    if (insertError) throw insertError;
+    projectId = String(inserted.id);
+    projectNumber = (inserted.project_number as number | null) ?? null;
+    created = true;
+  }
+
+  const createdSteps: Array<{ taskId: string; title: string; ownerAgentId: string; status: string; created: boolean }> = [];
+  for (const step of input.steps || []) {
+    const stepTitle = step.title.trim().slice(0, 200);
+    if (stepTitle.length < 3) continue;
+    const { data: existingSteps, error: existingStepsError } = await client
+      .from("tasks")
+      .select("id,status,metadata")
+      .eq("tenant_id", tenantId)
+      .eq("project_id", projectId)
+      .eq("title", stepTitle);
+    if (existingStepsError) throw existingStepsError;
+    const live = ((existingSteps || []) as StepRow[]).find(
+      (task) => !isDuplicateStep(task) && String(task.status).toUpperCase() !== "ARCHIVED",
+    );
+    if (live) {
+      createdSteps.push({
+        taskId: live.id,
+        title: stepTitle,
+        ownerAgentId: step.ownerAgentId,
+        status: String(live.status),
+        created: false,
+      });
+      continue;
+    }
+
+    const stepStatus = step.status || "TODO";
+    const progressPercent =
+      stepStatus === "DONE" ? 100 : stepStatus === "IN_REVIEW" ? 80 : stepStatus === "IN_PROGRESS" ? 50 : 0;
+    const taskId = `project-step-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const detail = (step.description || step.note || stepTitle).slice(0, 4000);
+    const metadata: Record<string, unknown> = {
+      assignedAgent: step.ownerAgentId,
+      executionKind: step.executionKind || "INTERNAL",
+      keepSeparate: true,
+      addedBy: input.actor,
+      addedAt: now,
+      source: "bridge-create-project",
+      ...(step.note ? { output: step.note.slice(0, 4000), outputBy: step.ownerAgentId, outputAt: now } : {}),
+      ...(step.deliverablePath ? { deliverablePath: step.deliverablePath.slice(0, 500) } : {}),
+    };
+    const { error: stepInsertError } = await client.from("tasks").insert({
+      id: taskId,
+      tenant_id: tenantId,
+      project_id: projectId,
+      title: stepTitle,
+      description: detail,
+      content: detail,
+      status: stepStatus,
+      priority: step.priority || "MEDIUM",
+      owner_role: AGENT_ROLE[step.ownerAgentId] || "Executive Office",
+      due_date: step.dueDate || null,
+      progress_percent: progressPercent,
+      created_at: now,
+      updated_at: now,
+      metadata,
+    });
+    if (stepInsertError) throw stepInsertError;
+    createdSteps.push({
+      taskId,
+      title: stepTitle,
+      ownerAgentId: step.ownerAgentId,
+      status: stepStatus,
+      created: true,
+    });
+  }
+
+  return {
+    projectId,
+    projectNumber,
+    name,
+    status: "ACTIVE",
+    budgetSAR: 0,
+    ownerAgentId: input.ownerAgentId,
+    sourceCommandId,
+    created,
+    steps: createdSteps,
+  };
+}
