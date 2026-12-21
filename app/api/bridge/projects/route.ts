@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { addProjectStep, correctStep, migrateOwnerExecutionPolicy, projectStepsReport, updateStepRouting } from "@/lib/company/projectSteps";
+import { addProjectStep, correctStep, createBridgeProject, migrateOwnerExecutionPolicy, projectStepsReport, updateStepRouting } from "@/lib/company/projectSteps";
 import { appendWorkEvent } from "@/lib/company/workEvents";
 import { isBridgeAgent } from "@/lib/company/agentBridge";
 import { notifyAgent, openProjectSpendStep, recordRelayedOwnerRejection, runProjectSweep } from "@/lib/company/projectStepsBridge";
@@ -42,6 +42,26 @@ export async function GET(req: NextRequest) {
 }
 
 const bodySchema = z.discriminatedUnion("action", [
+  /** Create a 0-SAR non-spend project with optional initial department steps. */
+  z.object({
+    action: z.literal("create_project"),
+    name: z.string().trim().min(3).max(240),
+    description: z.string().trim().max(4000).optional(),
+    ownerAgentId: z.string().trim().min(2).max(40),
+    sourceCommandId: z.string().trim().min(3).max(120).optional(),
+    budgetSAR: z.literal(0).optional(),
+    steps: z.array(z.object({
+      title: z.string().trim().min(3).max(200),
+      ownerAgentId: z.string().trim().min(2).max(40),
+      status: z.enum(["TODO", "IN_PROGRESS", "IN_REVIEW", "DONE"]).optional(),
+      note: z.string().trim().max(4000).optional(),
+      description: z.string().trim().max(4000).optional(),
+      dueDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      deliverablePath: z.string().trim().max(500).optional(),
+      executionKind: z.enum(["INTERNAL", "REAL_WORLD"]).optional(),
+      priority: z.enum(["LOW", "MEDIUM", "HIGH"]).optional(),
+    })).max(30).optional(),
+  }),
   z.object({ action: z.literal("sweep"), projectId: z.string().trim().min(3).max(120).optional() }),
   z.object({ action: z.literal("reactivate"), projectId: z.string().trim().min(3).max(120) }),
   /** Backfill: link every opportunity-radar spend request to its own project (idempotent). */
@@ -133,6 +153,24 @@ export async function POST(req: NextRequest) {
   if (denied) return denied;
   try {
     const body = bodySchema.parse(await req.json().catch(() => ({})));
+    if (body.action === "create_project") {
+      if (!isBridgeAgent(body.ownerAgentId)) throw new Error("المسؤول المحدد للمشروع غير معروف.");
+      for (const step of body.steps || []) {
+        if (!isBridgeAgent(step.ownerAgentId)) throw new Error(`موظف غير معروف في الخطوة: ${step.ownerAgentId}`);
+      }
+      const result = await createBridgeProject({ ...body, actor: "bridge-master" });
+      await appendWorkEvent({
+        entityType: "task",
+        entityId: result.projectId,
+        actor: "bridge-master",
+        action: result.created ? "project_created" : "project_synced",
+        fromState: null,
+        toState: "ACTIVE",
+        note: `${result.name} (0 ر.س، ${result.steps.length} خطوات)${result.sourceCommandId ? ` — من الأمر ${result.sourceCommandId}` : ""}`.slice(0, 600),
+        evidence: result.sourceCommandId,
+      }).catch(() => undefined);
+      return NextResponse.json({ ok: true, result });
+    }
     if (body.action === "owner_relayed_reject") {
       await hydrateCompany();
       return NextResponse.json({ ok: true, result: await recordRelayedOwnerRejection(body) });

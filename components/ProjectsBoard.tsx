@@ -32,6 +32,8 @@ import { chairmanActionLabels, executionStateLabels } from "@/lib/company/execut
 import Link from "next/link";
 import ExecutionProofForm from "./ExecutionProofForm";
 import ExecutionProofView from "./ExecutionProofView";
+import WorkAttachmentsPanel from "./WorkAttachmentsPanel";
+import type { WorkAttachmentMeta } from "@/lib/company/workAttachments";
 import { roleLabel, statusLabel } from "@/lib/i18n/arLabels";
 
 type ProjectTask = {
@@ -81,6 +83,7 @@ type Project = {
   overdueCount: number;
   /** Set when the owner cancelled the project: the archive note, shown read-only. */
   cancelNote?: string | null;
+  attachments?: WorkAttachmentMeta[];
   tasks: ProjectTask[];
 };
 
@@ -317,6 +320,8 @@ export default function ProjectsBoard() {
                       <span><small>بانتظار التمويل</small><b>{selected.summary.waitingFunding}</b></span>
                     </div>
                   ) : null}
+
+                  <WorkAttachmentsPanel attachments={selected.attachments || []} />
 
                   <section className="task-group" aria-label="قرارات المشروع">
                     <h3 className="task-group__title">قرارات المشروع</h3>

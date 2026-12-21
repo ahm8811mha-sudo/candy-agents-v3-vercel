@@ -16,6 +16,7 @@ import { logError } from "@/lib/logger";
 import { riyadhToday } from "@/lib/company/riyadhTime";
 import { loadOwnerDecisions, ownerDecisionForProject } from "@/lib/company/projectGovernance";
 import { isDuplicateStep, projectBudgetState, readDueRule, stepAgent, stepEvidence, stepWaitingOn } from "@/lib/company/projectSteps";
+import { listWorkAttachments, type WorkAttachmentMeta } from "@/lib/company/workAttachments";
 import {
   awaitingChairman,
   chairmanCategory,
@@ -83,6 +84,15 @@ export async function GET(req: NextRequest) {
     }
     const today = riyadhToday();
     const ownerDecisions = await loadOwnerDecisions(tenantId);
+    const projectIds = projectRows.map((project) => String(project.id));
+    const allAttachments = projectIds.length ? await listWorkAttachments({ projectIds }, tenantId).catch(() => [] as WorkAttachmentMeta[]) : [];
+    const attachmentsByProject = new Map<string, WorkAttachmentMeta[]>();
+    for (const att of allAttachments) {
+      if (!att.projectId) continue;
+      const list = attachmentsByProject.get(att.projectId) || [];
+      list.push(att);
+      attachmentsByProject.set(att.projectId, list);
+    }
 
     const projects = projectRows.map((project: Record<string, unknown>) => {
       // Merged duplicates stay in the database for the audit trail, not on the board.
@@ -128,6 +138,7 @@ export async function GET(req: NextRequest) {
         summary,
         overdueCount: shaped.filter((task) => task.overdue).length,
         cancelNote: project.cancel_note ? String(project.cancel_note) : null,
+        attachments: attachmentsByProject.get(String(project.id)) || [],
         tasks: shaped,
       };
     });

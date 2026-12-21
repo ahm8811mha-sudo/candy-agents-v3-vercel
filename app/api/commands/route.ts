@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { logError } from "@/lib/logger";
 import {
   decideChairmanCommand,
@@ -12,6 +12,8 @@ import { buildDecisionDesk } from "@/lib/company/decisionDesk";
 import { hydrateApprovals, listApprovals, writeApprovalCritical } from "@/lib/approvals";
 import { advanceSpendChain, readSpendChain } from "@/lib/company/spendChain";
 import { appendWorkEvent } from "@/lib/company/workEvents";
+import { dispatchCommandCreatedWebhook } from "@/lib/company/commandWebhook";
+import { listWorkAttachments, type WorkAttachmentMeta } from "@/lib/company/workAttachments";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +27,20 @@ export async function GET(req?: Request) {
     await hydrateApprovals().catch(() => undefined);
     return NextResponse.json({ ok: true, desk: buildDecisionDesk() }, { headers: { "cache-control": "no-store" } });
   }
-  return NextResponse.json({ ok: true, commands: listChairmanCommands().map((command) => publicCommandStatus(command)) });
+  const commands = listChairmanCommands().map((command) => publicCommandStatus(command));
+  const commandIds = commands.map((command) => command.id);
+  const allAttachments = commandIds.length ? await listWorkAttachments({ commandIds }).catch(() => [] as WorkAttachmentMeta[]) : [];
+  const attachmentsByCommand = new Map<string, WorkAttachmentMeta[]>();
+  for (const att of allAttachments) {
+    if (!att.commandId) continue;
+    const list = attachmentsByCommand.get(att.commandId) || [];
+    list.push(att);
+    attachmentsByCommand.set(att.commandId, list);
+  }
+  return NextResponse.json({
+    ok: true,
+    commands: commands.map((command) => ({ ...command, attachments: attachmentsByCommand.get(command.id) || [] })),
+  });
 }
 
 /** A system key (cron or API) is not the Chairman: decisions need the owner's own session. */
@@ -83,6 +98,17 @@ export async function POST(req: Request) {
     const priority = ["LOW", "MEDIUM", "HIGH", "URGENT"].includes(body.priority) ? body.priority : "HIGH";
     const assignee = body.assignee == null ? undefined : String(body.assignee);
     const issued = await issueChairmanCommand(command, { priority, assignee });
+    const webhookPayload = {
+      commandId: issued.id,
+      owner: issued.ownerAgentId,
+      collaborators: issued.collaborators,
+      createdAt: issued.createdAt,
+    };
+    try {
+      after(() => dispatchCommandCreatedWebhook(webhookPayload));
+    } catch {
+      void dispatchCommandCreatedWebhook(webhookPayload).catch(() => undefined);
+    }
     return NextResponse.json({ ok: true, command: publicCommandStatus(issued) });
   } catch (error) {
     await logError("CHAIRMAN_COMMAND_FAILED", error);
