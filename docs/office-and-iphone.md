@@ -7,3 +7,9 @@
 5. Compare the deployed tree and launch URL to the reviewed changes. Verify unauthenticated routing, icons and manifest on the live origin. Do not create work or approve decisions as a test.
 
 For Apple simulator SDK 18.5 only, use the 18.4 deployment target workaround for [WebKit issue 293831](https://bugs.webkit.org/show_bug.cgi?id=293831). The iPhone device deployment target remains 17.0. The gated job builds for physical devices without signing and launches on a simulator. To install a native build, open the CandyAgents project in Xcode, choose the signing team and the paired device, then run the scheme. No provisioning material belongs in Git. For immediate web access, open /iphone.html in Safari.
+
+## Desk roles
+
+1. Use the approved staff register for job titles and responsibilities. Fit a concise Arabic title in the same clickable label as each name. Preserve the full title in the accessible name and the directory even during active work.
+2. Keep the floor arrangement and status indicators. Open responsibilities with the existing employee file. Preserve all assignment and decision behavior.
+3. Check every seat with touch and desktop sizes in both themes, including zoom, status changes, active work, the owner and the longest titles. Run the release checks and confirm the published build.

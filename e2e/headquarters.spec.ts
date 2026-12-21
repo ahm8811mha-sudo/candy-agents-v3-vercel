@@ -22,6 +22,47 @@ test.describe("company headquarters",()=>{
     expect(res.status()).toBe(200);
   });
 
+  test("each name has a visible role on the floor, in the team and in the employee file",async({page})=>{
+    const snapshot=await (await page.context().request.get("/api/company/office")).json();
+    snapshot.employees.find((e:{id:string})=>e.id==="majed").current={title:"متابعة الترخيص"};
+    await page.route("**/api/company/office",r=>r.fulfill({json:{...snapshot,tasksAvailable:true}}));
+    await page.addInitScript(()=>localStorage.setItem("orvanta-theme","dark"));
+    await page.goto("/office?view=plan");
+    const floor=page.getByRole("group",{name:"مخطط مكاتب الموظفين"});
+    const seats=floor.getByRole("button");
+    await expect(seats).toHaveCount(snapshot.employees.length);
+    const titles=seats.locator("small");
+    await expect(titles).toHaveCount(snapshot.employees.length);
+    for(const person of snapshot.employees) {
+      const seat=floor.getByRole("button",{name:person.title});
+      await expect(seat.locator("small")).toBeVisible();
+      await expect(seat.locator("small")).toHaveText(/\S/);
+    }
+    const checkLabels=async()=>{
+      expect(await titles.evaluateAll(nodes=>{
+        const boxes=nodes.map(n=>n.parentElement!.getBoundingClientRect());
+        return nodes.every((n,i)=>n.scrollWidth<=n.clientWidth+1 && boxes.every((b,j)=>
+          j===i || b.right<=boxes[i].left || b.left>=boxes[i].right || b.bottom<=boxes[i].top || b.top>=boxes[i].bottom));
+      })).toBe(true);
+    };
+    await page.evaluate(()=>document.fonts.ready.then(()=>true));
+    await checkLabels();
+    // The fixed white nameplates must remain readable under global dark mode styles.
+    const ink=await seats.first().evaluate(el=>[...el.querySelectorAll("strong,small")].map(n=>getComputedStyle(n).color));
+    expect(ink).toEqual(["rgb(20, 46, 66)","rgb(40, 88, 101)"]);
+    await page.getByRole("button",{name:"تكبير المخطط"}).click();
+    await checkLabels();
+    await page.getByRole("button",{name:"تصغير المخطط"}).click();
+    await seats.filter({hasText:"ماجد"}).locator("small").click();
+    await expect(page.locator(".ov-panel")).toContainText("قائد قطاع الامتثال والعلاقات الحكومية");
+    await expect(page.getByRole("list",{name:"المسؤوليات"})).toContainText("التراخيص والأنظمة");
+    await page.getByRole("navigation",{name:"عرض المكتب"}).getByRole("button",{name:"الفريق"}).click();
+    const row=page.getByRole("region",{name:"حالة الموظفين"}).getByRole("button",{name:/ماجد/});
+    await expect(row).toContainText("قائد قطاع الامتثال والعلاقات الحكومية");
+    await expect(row).toContainText("متابعة الترخيص");
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+  });
+
   test("move from the plan through work and team to an unsent order",async({page})=>{
     let writes=0;
     await page.route("**/api/commands",route=>{
