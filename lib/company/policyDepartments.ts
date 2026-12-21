@@ -12,6 +12,7 @@ export const POLICY_DEPARTMENTS: Record<string, string> = {
   opportunities: "الفرص والاستخبارات",
   diwan: "الديوان التنفيذي",
   it: "التقنية والأمن",
+  design: "التصميم والإبداع",
   general: "السياسة العامة للشركة",
 };
 /** Company-wide slots belong to no single department; they are written by the executive office. */
@@ -33,4 +34,5 @@ export const EMPLOYEE_POLICY_DEPARTMENT: Record<string, string> = {
   rased: "opportunities",
   diwan: "diwan",
   it: "it",
+  lama: "design",
 };

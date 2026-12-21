@@ -33,9 +33,18 @@ describe("agent registry", () => {
     expect(it?.reportsTo).toBe("sultan");
   });
 
+  it("Lama (design and visual identity) is a registered employee who reports to Sultan with no spending authority", () => {
+    const lama = getAgent("lama");
+    expect(lama?.name).toBe("لمى");
+    expect(lama?.title).toBe("مديرة التصميم والهوية البصرية");
+    expect(lama?.department).toBe("التصميم والإبداع");
+    expect(lama?.authorityLimitSAR).toBe(0);
+    expect(lama?.reportsTo).toBe("sultan");
+  });
+
   it("Sultan has the CEO office plus four sector leads, and Hares reports to the Chairman", () => {
     const reports = getDirectReports("sultan").map((agent) => agent.id).sort();
-    expect(reports).toEqual(["abdulrahman", "diwan", "fahad", "it", "majed", "rased", "sara"]);
+    expect(reports).toEqual(["abdulrahman", "diwan", "fahad", "it", "lama", "majed", "rased", "sara"]);
     expect(getDirectReports("owner").map((agent) => agent.id).sort()).toEqual(["hares", "sultan"]);
     expect(getDirectReports("abdulrahman").map((agent) => agent.id)).toEqual(["ameen"]);
     expect(getDirectReports("fahad").map((agent) => agent.id)).toEqual(["khalid"]);
@@ -76,7 +85,7 @@ describe("authority matrix", () => {
 
 describe("self-approval", () => {
   it("no employee may approve a positive amount", () => {
-    for (const agent of ["sultan", "abdulrahman", "noura", "fahad", "sara", "khalid", "majed", "rased", "ameen", "hares", "diwan"]) {
+    for (const agent of ["sultan", "abdulrahman", "noura", "fahad", "sara", "khalid", "majed", "rased", "ameen", "hares", "diwan", "it", "lama"]) {
       expect(canSelfApprove(agent, 1)).toBe(false);
       expect(canSelfApprove(agent, 20_000)).toBe(false);
     }

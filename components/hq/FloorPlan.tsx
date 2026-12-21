@@ -13,7 +13,13 @@ export const SEATS = [
   ["fahad",440,495,"#407b77"],["khalid",606,495,"#42435c"],
   ["it",440,617,"#4967a0"],["rased",606,617,"#654e66"],
   ["diwan",145,610,"#305079"],
+  ["lama",250,846,"#7a4f6d"],
 ] as const;
+// The floor gained a design annex below the entrance (21/12/2026) for Lama's desk. Everything above keeps
+// its place: the drawing is still scaled 1.225 vertically and seat tops use the same 800-unit basis.
+const ANNEX_HEIGHT = 170;
+const PLAN_HEIGHT = 980 + ANNEX_HEIGHT;
+const wrapStations = new Set(["sara", "noura", "lama"]);
 
 function Plant({x,y,size=1}:{x:number;y:number;size?:number}) {
   return <g transform={`translate(${x} ${y}) scale(${size})`}>
@@ -36,7 +42,7 @@ function Chair({x,y,angle=0}:{x:number;y:number;angle?:number}) {
 
 function Station({x,y,coat,id,active}:{x:number;y:number;coat:string;id:string;active:boolean}){
   const executive = y<200;
-  const wrap = id==="sara" || id==="noura";
+  const wrap = wrapStations.has(id);
   const hair = wrap ? (id==="sara" ? "#253741":"#6b4a40") : id==="owner" ? "#eee5d6" : "#382e2c";
   return <g transform={`translate(${x} ${y})`}>
     <g transform={executive?"scale(1.05)":"scale(.95)"}>
@@ -137,6 +143,28 @@ const Architecture = memo(function Architecture(){
   </>;
 });
 
+
+function Annex(){
+  return <g>
+    {/* Floor of the annex, tucked under the old bottom wall so the two read as one building. */}
+    <path d="M12 770H708V946H12Z" fill="#e4d2b9"/>
+    <path d="M12 770H708V946H12Z" fill="url(#hqOak)" opacity=".55"/>
+    <path d="M12 770H708V946H12Z" fill="url(#hqLight)"/>
+    <Plant x={62} y={862} size={.95}/><Plant x={658} y={862} size={.95}/>
+    {/* A design table with colour swatches. */}
+    <rect x="420" y="846" width="222" height="70" rx="8" fill="#cfb790" opacity=".9"/>
+    <path d="M420 852V846H642V916" stroke="#a36c41" fill="none" strokeWidth="6" strokeLinecap="round" opacity=".8"/>
+    <rect x="448" y="862" width="50" height="36" rx="3" fill="#f7f1e7" transform="rotate(-8 473 880)"/>
+    <rect x="514" y="860" width="50" height="36" rx="3" fill="#bfd4d2" transform="rotate(6 539 878)"/>
+    <circle cx="600" cy="882" r="13" fill="#fffbf3" stroke="#b6ada1" strokeWidth="2"/>
+    <circle cx="600" cy="882" r="6" fill="#a16867"/>
+    {/* Side and bottom walls continue the old outline; the old bottom wall stays as the inner wall with the entrance. */}
+    <path d="M13 740V946H707V740" stroke="#172938" fill="none" strokeWidth="14" strokeLinejoin="round"/>
+    <path d="M60 946H170 M550 946H660" stroke="#a2d5e1" strokeWidth="7" fill="none"/>
+    <path d="M60 946H170 M550 946H660" stroke="white" strokeWidth="2" fill="none"/>
+  </g>;
+}
+
 export default function FloorPlan({floor,selected,show}:{floor:Floor;selected:string;show:(id:string)=>void}){
   const people=new Map(floor.employees.map(p=>[p.id,p]));
   const occupants=SEATS.flatMap(([id,x,y,coat])=>{
@@ -144,9 +172,9 @@ export default function FloorPlan({floor,selected,show}:{floor:Floor;selected:st
     return person ? [{person,x,y,coat}] : [];
   });
   return <div className={styles.drawing} dir="ltr" role="group" aria-label="مخطط مكاتب الموظفين">
-    <svg viewBox="0 0 720 980" width="720" height="980" aria-hidden="true">
+    <svg viewBox={"0 0 720 " + PLAN_HEIGHT} width="720" height={PLAN_HEIGHT} aria-hidden="true">
       {/* Add vertical room for each title without stretching the people or desks. */}
-      <g transform="scale(1 1.225)"><Architecture/></g>
+      <g transform="scale(1 1.225)"><Annex/><Architecture/></g>
       {occupants.map(({person,x,y,coat})=><Station key={person.id} id={person.id} x={x} y={y*1.225} coat={coat} active={person.status==="working"}/>)}
     </svg>
     <Link href="/meetings" dir="rtl" className={styles.meeting}>قاعة الاجتماعات</Link>
@@ -158,7 +186,7 @@ export default function FloorPlan({floor,selected,show}:{floor:Floor;selected:st
 function Seat({person,x,y,selected,show}:{person:Employee;x:number;y:number;selected:boolean;show:(id:string)=>void}){
   const label=displayName(person);
   return <button type="button" dir="rtl" className={styles.station+(person.id==="owner"?"":" ov-deskbtn")}
-    style={{left:(x/720*100)+"%",top:(y/800*100)+"%"}}
+    style={{left:(x/720*100)+"%",top:(y/(800*PLAN_HEIGHT/980)*100)+"%"}}
     data-status={person.status} aria-label={label+"، "+statusText[person.status]+"، "+person.title} title={person.title}
     aria-pressed={selected} onClick={()=>show(person.id)}>
     <span className={styles.nameplate}>

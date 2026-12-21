@@ -207,6 +207,22 @@ export const COMPANY_AGENTS: CompanyAgent[] = [
     sector: "executive",
     reportsTo: "sultan",
   },
+  {
+    id: "lama",
+    name: "لمى",
+    title: "مديرة التصميم والهوية البصرية",
+    rank: "FUNCTIONAL",
+    department: "التصميم والإبداع",
+    href: "/inbox",
+    responsibilities: [
+      "قيادة التصميم والهوية البصرية لأورفانتا: الشعار والألوان والقوالب والمواد البصرية",
+      "العمل المباشر مع نورة (التسويق) وخالد (المشتريات) وسارة (المبيعات) وفهد (العمليات) على المواد والتصاميم",
+      "لا تصرف ولا ترسل خارج الشركة: أي صرف يمر بسلسلة الصرف حتى اعتماد رئيس مجلس الإدارة",
+    ],
+    authorityLimitSAR: 0,
+    sector: "executive",
+    reportsTo: "sultan",
+  },
 ];
 
 export function getAgent(id: string): CompanyAgent | undefined {

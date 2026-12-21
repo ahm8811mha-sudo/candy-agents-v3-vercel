@@ -1,7 +1,7 @@
 # Team meetings and company policies: bridge reference
 
 Base: `https://candy-agents-v3-vercel.vercel.app`. Headers: `x-agent-bridge-key` (master key, or the employee's own key) and `x-vercel-protection-bypass`. From the shared box use `curl --http1.1`.
-`{id}` is the acting employee: sultan, abdulrahman, noura, fahad, sara, khalid, majed, rased, ameen, hares, diwan, **it**. A dedicated key only covers its own employee; the master key may speak as any employee. The digest key is refused.
+`{id}` is the acting employee: sultan, abdulrahman, noura, fahad, sara, khalid, majed, rased, ameen, hares, diwan, **it**, **lama**. A dedicated key only covers its own employee; the master key may speak as any employee. The digest key is refused.
 
 Every POST takes `{ "action": "...", "dryRun": true|false, ...fields }`. `dryRun: true` validates and returns what would happen, and writes nothing.
 Every answer is `{ ok, action, dryRun, result, unapplied: [{ field, reason }] }`. A field that was sent but not applied is listed in `unapplied`, never dropped silently.
@@ -34,7 +34,7 @@ curl --http1.1 -s -H "$H1" -H "$H2" -H 'content-type: application/json' "$BASE/a
 ## Policies: `/api/bridge/agents/{id}/policies`
 
 `GET` → one row per department `{ department, departmentName, exists, status, version, awaitingChairman, ... }`. `GET ?department=it` → `{ policy, versions[] }`.
-Departments: `executive, finance, accounting, marketing, operations, sales, procurement, government-relations, governance, opportunities (راصد), diwan (ريّان), it, general (السياسة العامة للشركة، بلا موظف)`.
+Departments: `executive, finance, accounting, marketing, operations, sales, procurement, government-relations, governance, opportunities (راصد), diwan (ريّان), it, design (لمى), general (السياسة العامة للشركة، بلا موظف)`.
 
 | action | who | fields |
 |---|---|---|

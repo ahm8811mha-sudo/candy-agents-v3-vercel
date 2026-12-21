@@ -33,6 +33,7 @@ export const EMPLOYEE_AGENT_IDS = [
   "hares",
   "diwan",
   "it",
+  "lama",
 ] as const;
 
 export type SpendStage = "department" | "finance" | "governance" | "sultan" | "owner" | "decided";

@@ -275,3 +275,9 @@ governance can document that no regulatory review is required by supplying
 `requiresRegulatory: false` and a reason in `note`. Otherwise the regulatory
 review remains required. Return to the author for changes after a chairman
 return. Historical approvals retain their original recorded identities.
+
+## Lama: Design & Visual Identity (21/12/2026)
+
+- `lama` (لمى), مديرة التصميم والهوية البصرية, department التصميم والإبداع, reports to `sultan`. Authority 0 SAR: any spend follows the standard chain (department → Abdulrahman → Hares → Sultan → the Chairman on the site).
+- She is on `GET /api/bridge/agents`, has `/api/bridge/agents/lama/inbox`, `workspace`, `messages`, `actions`, `steps`, `meetings` and `policies` like every employee, and may be named as an assignee (لمى: …, `@lama`, or `assignee: "lama"`).
+- Policy slot: `design` (التصميم والإبداع). She sits in the executive room on `/office` and on the floor plan.
