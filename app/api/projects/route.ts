@@ -17,6 +17,7 @@ import { riyadhToday } from "@/lib/company/riyadhTime";
 import { loadOwnerDecisions, ownerDecisionForProject } from "@/lib/company/projectGovernance";
 import { isDuplicateStep, projectBudgetState, readDueRule, stepAgent, stepEvidence, stepWaitingOn } from "@/lib/company/projectSteps";
 import { listWorkAttachments, type WorkAttachmentMeta } from "@/lib/company/workAttachments";
+import { computeProjectProgress, normalizeLifecycleStage } from "@/lib/company/projectGates";
 import {
   awaitingChairman,
   chairmanCategory,
@@ -69,7 +70,7 @@ export async function GET(req: NextRequest) {
       const ids = projectRows.slice(batch, batch + 100).map((project) => String(project.id));
       for (let offset = 0; ; offset += 250) {
         const { data, error } = await supabase.from("tasks")
-          .select("id,project_id,title,description,content,status,priority,owner_role,due_date,progress_percent,created_at,metadata")
+          .select("id,project_id,title,description,content,status,priority,step_priority,owner_role,due_date,due_at,phase_order,phase_label,depends_on_step_ids,gate_override_reason,gate_override_by,progress_percent,created_at,metadata")
           .eq("tenant_id", tenantId).in("project_id", ids).order("created_at").order("id").range(offset, offset + 249);
         if (error) throw error;
         tasks.push(...((data || []) as TaskRow[]));
@@ -124,10 +125,28 @@ export async function GET(req: NextRequest) {
         outputAt: typeof task.metadata?.outputAt === "string" ? task.metadata.outputAt : null,
         outputSources: Array.isArray(task.metadata?.outputSources) ? (task.metadata.outputSources as unknown[]).map(String).slice(0, 40) : [],
       }));
+      const executionProgress = computeProjectProgress(
+        projectTasks.map((t) => ({
+          id: t.id,
+          title: t.title,
+          status: String(t.status || "TODO"),
+          phaseOrder: Math.max(1, Number((t as Record<string, unknown>).phase_order || 1)),
+          phaseLabel: ((t as Record<string, unknown>).phase_label as string | null) || null,
+          dependsOnStepIds: Array.isArray((t as Record<string, unknown>).depends_on_step_ids)
+            ? ((t as Record<string, unknown>).depends_on_step_ids as unknown[]).map(String)
+            : [],
+          gateOverrideReason: ((t as Record<string, unknown>).gate_override_reason as string | null) || null,
+          gateOverrideBy: ((t as Record<string, unknown>).gate_override_by as string | null) || null,
+        })),
+        { stageGatingEnabled: Boolean(project.stage_gating_enabled) },
+      );
       return {
         id: String(project.id),
         name: String(project.name || "مشروع بلا اسم"),
         status: String(project.status || "ACTIVE"),
+        lifecycleStage: normalizeLifecycleStage(project.lifecycle_stage),
+        stageGatingEnabled: Boolean(project.stage_gating_enabled),
+        executionProgress,
         projectNumber: (project.project_number as number | null) ?? null,
         createdAt: (project.created_at as string | null) ?? null,
         budgetSAR: Number(project.budget || project.budget_sar || 0) || null,

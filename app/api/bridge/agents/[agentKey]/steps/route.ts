@@ -3,6 +3,8 @@ import { z } from "zod";
 import { isBridgeAgent } from "@/lib/company/agentBridge";
 import { approveStep, completeStep, COMPLETE_STEP_PAYLOAD, deliverStep, PROGRESS_NOTE_MAX, progressStep, recordExternalReply, stepsForAgent } from "@/lib/company/projectSteps";
 import { notifyAgent } from "@/lib/company/projectStepsBridge";
+import { GateLockedError } from "@/lib/company/projectGates";
+import { enforceStepGateForTask } from "@/lib/company/projectLifecycle";
 import { appendWorkEvent } from "@/lib/company/workEvents";
 import { AGENT_BRIDGE_HEADER, CHAIRMAN_DIGEST_HEADER, authorizeBridgeHeaders } from "@/lib/security/agentBridgeAuth";
 
@@ -140,6 +142,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ agentK
         ...(body.status ? [`status=${body.status}`] : []),
         ...(body.progress !== undefined ? [`progress=${body.progress}`] : []),
       ];
+      await enforceStepGateForTask(body.taskId, agentKey, typeof raw.overrideReason === "string" ? raw.overrideReason : undefined);
       const result = await completeStep(agentKey, { taskId: body.taskId, evidence: body.evidence, master: gate.master });
       await appendWorkEvent({ entityType: "task", entityId: body.taskId, actor: agentKey, action: "step_complete", fromState: result.previous.status, toState: result.status, note: `${result.title}: ${result.message} | ${body.evidence.summary.slice(0, 200)}`.slice(0, 600), evidence: [...(body.evidence.links || []), ...(body.evidence.files || [])].slice(0, 5).join("\n") || body.evidence.notes || null }).catch(() => undefined);
       if (agentKey !== "sultan") {
@@ -176,6 +179,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ agentK
     }
     const body = submitSchema.parse(raw);
     const ignoredFields = Object.keys(raw).filter((key) => !SUBMIT_KEYS.has(key));
+    await enforceStepGateForTask(body.taskId, agentKey, typeof raw.overrideReason === "string" ? raw.overrideReason : undefined);
     const result = await deliverStep(agentKey, {
       taskId: body.taskId, output: body.output, sources: body.sources, master: gate.master, progressOnly: false,
       requested: { status: body.status ?? null, progress: body.progress ?? null, ignoredFields },
@@ -186,6 +190,9 @@ export async function POST(req: NextRequest, context: { params: Promise<{ agentK
     }
     return NextResponse.json({ ok: true, result, howToComplete: COMPLETE_HELP });
   } catch (error) {
+    if (error instanceof GateLockedError) {
+      return NextResponse.json({ ok: false, code: error.code, error: error.message, gate: error.gate }, { status: 409 });
+    }
     return NextResponse.json({ ok: false, error: error instanceof Error ? error.message : "تعذر تسليم الخطوة.", howToComplete: COMPLETE_HELP }, { status: 400 });
   }
 }
