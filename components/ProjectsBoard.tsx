@@ -36,6 +36,7 @@ import ExecutionProofView from "./ExecutionProofView";
 import WorkAttachmentsPanel from "./WorkAttachmentsPanel";
 import type { WorkAttachmentMeta } from "@/lib/company/workAttachments";
 import { roleLabel, statusLabel } from "@/lib/i18n/arLabels";
+import { LIFECYCLE_STAGE_LABELS, type ProjectLifecycleStage } from "@/lib/company/projectGates";
 import { isCanceledProject, splitCanceledProjects, NO_ACTIVE_PROJECTS_TEXT } from "@/lib/ui/canceledProjects";
 import canceledStyles from "./CanceledProjects.module.css";
 
@@ -78,6 +79,7 @@ type Project = {
   id: string;
   name: string;
   status: string;
+  lifecycleStage?: ProjectLifecycleStage;
   projectNumber: number | null;
   createdAt: string | null;
   budgetSAR: number | null;
@@ -331,12 +333,23 @@ export default function ProjectsBoard() {
             <div className="decide-detail">
               {selected && (
                 <article className="bento-card" style={{ gap: 16 }}>
-                  <div>
-                    <span className="bento-kicker">
-                      {selected.projectNumber ? `مشروع #${selected.projectNumber}` : "مشروع"} · {statusLabel(selected.status)}
-                      {selected.createdAt ? ` · أُنشئ ${new Date(selected.createdAt).toLocaleDateString("ar-SA-u-nu-latn")}` : ""}
-                    </span>
-                    <h2 className="decide-detail__title">{selected.name}</h2>
+                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
+                    <div>
+                      <span className="bento-kicker">
+                        {selected.projectNumber ? `مشروع #${selected.projectNumber}` : "مشروع"} · {statusLabel(selected.status)}
+                        {selected.lifecycleStage ? ` · ${LIFECYCLE_STAGE_LABELS[selected.lifecycleStage]}` : ""}
+                        {selected.createdAt ? ` · أُنشئ ${new Date(selected.createdAt).toLocaleDateString("ar-SA-u-nu-latn")}` : ""}
+                      </span>
+                      <h2 className="decide-detail__title">{selected.name}</h2>
+                    </div>
+                    <Link
+                      href={`/projects/${selected.id}`}
+                      className="btn primary"
+                      style={{ textDecoration: "none", whiteSpace: "nowrap" }}
+                      data-testid="open-project-lifecycle-link"
+                    >
+                      فتح لوحة المشروع والاعتماد
+                    </Link>
                   </div>
                   {selected.status.toUpperCase() === "CANCELLED" && (
                     <p className="notice" role="note">{selected.cancelNote || "ملغى بأمر المالك 5/12/2026 — بداية جديدة"} · أرشيف للقراءة فقط، الميزانية المعتمدة 0 ر.س.</p>

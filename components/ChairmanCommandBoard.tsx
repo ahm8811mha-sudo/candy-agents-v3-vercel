@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import ChairmanCommandComposer, { type IssuedCommand } from "./ChairmanCommandComposer";
+import Link from "next/link";
 import WorkAttachmentsPanel from "./WorkAttachmentsPanel";
 import type { WorkAttachmentMeta } from "@/lib/company/workAttachments";
 
@@ -13,6 +14,7 @@ type BoardCommand = IssuedCommand & {
   dueAt?: string;
   sla?: { label: string; overdue: boolean; level: number };
   history?: Array<{ at: string; by: string; action: string; note: string }>;
+  projectId?: string | null;
   attachments?: WorkAttachmentMeta[];
 };
 const PRIORITY: Record<string, string> = { URGENT: "عاجل", HIGH: "عالٍ", MEDIUM: "متوسط", LOW: "منخفض" };
@@ -155,6 +157,17 @@ export default function ChairmanCommandBoard({ initialAssignee }: { initialAssig
               <div><dt>العوائق</dt><dd>{command.blockers?.length ? command.blockers.join(" · ") : "لا عوائق"}</dd></div>
               <div><dt>النتيجة والدليل</dt><dd className="command-result">{command.resultReport || "لا نتيجة بعد."}</dd></div>
             </dl>
+            {command.projectId ? (
+              <div style={{ marginTop: 8, marginBottom: 4 }}>
+                <Link
+                  href={`/projects/${command.projectId}`}
+                  className="btn primary"
+                  style={{ display: "inline-flex", alignItems: "center", gap: 6, textDecoration: "none", fontSize: "0.86rem" }}
+                >
+                  فتح لوحة المشروع والاعتماد
+                </Link>
+              </div>
+            ) : null}
             <WorkAttachmentsPanel attachments={command.attachments || []} compact />
             {command.history?.length ? <details className="ov-muted"><summary>سجل الأمر ({command.history.length})</summary><ul className="ov-list" style={{ marginTop: 8 }}>{command.history.slice().reverse().slice(0, 10).map((entry, index) => <li key={entry.at + index}><span>{entry.note}</span><small>{fmt(entry.at)} · {entry.by}</small></li>)}</ul></details> : null}
           </article>

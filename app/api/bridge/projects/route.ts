@@ -6,6 +6,15 @@ import { isBridgeAgent } from "@/lib/company/agentBridge";
 import { notifyAgent, openProjectSpendStep, recordRelayedOwnerRejection, runProjectSweep } from "@/lib/company/projectStepsBridge";
 import { hydrateCompany } from "@/lib/company/hydrate";
 import { AGENT_BRIDGE_HEADER, CHAIRMAN_DIGEST_HEADER, authorizeBridgeHeaders } from "@/lib/security/agentBridgeAuth";
+import { GateLockedError } from "@/lib/company/projectGates";
+import {
+  configureProjectGates,
+  getProjectDetail,
+  resolveProjectRevision,
+  setProjectLifecycleStage,
+  toggleProjectStep,
+  upsertProjectContacts,
+} from "@/lib/company/projectLifecycle";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -30,6 +39,11 @@ export async function GET(req: NextRequest) {
     if (projectId && req.nextUrl.searchParams.get("trace") === "1") {
       const { traceProject } = await import("@/lib/company/projectGovernance");
       return NextResponse.json({ ok: true, ...(await traceProject(projectId)) });
+    }
+    if (projectId && req.nextUrl.searchParams.get("lifecycle") === "1") {
+      const project = await getProjectDetail(projectId);
+      if (!project) return NextResponse.json({ ok: false, error: "المشروع غير موجود." }, { status: 404 });
+      return NextResponse.json({ ok: true, project });
     }
     if (projectId && req.nextUrl.searchParams.get("detail") === "1") {
       const { projectDetail } = await import("@/lib/company/projectSteps");
@@ -145,6 +159,69 @@ const bodySchema = z.discriminatedUnion("action", [
     preparingAgentId: z.string().trim().min(3).max(40),
     dueDate: z.string().trim().max(40).optional(),
   }),
+  z.object({
+    action: z.literal("set_lifecycle"),
+    projectId: z.string().trim().min(3).max(120),
+    lifecycleStage: z.enum(["STUDY_READY", "REVISION_REQUESTED", "IN_EXECUTION", "COMPLETED"]),
+    actor: z.string().trim().min(2).max(60).optional(),
+    note: z.string().trim().max(600).optional(),
+  }),
+  z.object({
+    action: z.literal("resolve_revision"),
+    projectId: z.string().trim().min(3).max(120),
+    revisionId: z.string().trim().min(3).max(120),
+    actor: z.string().trim().min(2).max(60),
+    resolutionNote: z.string().trim().min(3).max(4000),
+    resolutionAttachmentId: z.string().trim().max(160).optional(),
+    versionTag: z.string().trim().max(60).optional(),
+  }),
+  z.object({
+    action: z.literal("upsert_contacts"),
+    projectId: z.string().trim().min(3).max(120),
+    contacts: z.array(z.object({
+      id: z.string().trim().max(120).optional(),
+      category: z.enum(["executive", "employee", "client", "vendor"]),
+      name: z.string().trim().min(2).max(160),
+      roleTitle: z.string().trim().min(2).max(160),
+      responsibility: z.string().trim().max(400).optional().nullable(),
+      phone: z.string().trim().max(40).optional().nullable(),
+      whatsapp: z.string().trim().max(40).optional().nullable(),
+      email: z.string().trim().max(160).optional().nullable(),
+      channelNote: z.string().trim().max(240).optional().nullable(),
+    })).min(1).max(50),
+  }),
+  z.object({
+    action: z.literal("configure_gates"),
+    projectId: z.string().trim().min(3).max(120),
+    stageGatingEnabled: z.boolean().default(true),
+    lifecycleStage: z.enum(["STUDY_READY", "REVISION_REQUESTED", "IN_EXECUTION", "COMPLETED"]).optional(),
+    archiveExistingSteps: z.boolean().optional(),
+    steps: z.array(z.object({
+      key: z.string().trim().max(80).optional(),
+      id: z.string().trim().max(160).optional(),
+      title: z.string().trim().min(3).max(240),
+      detail: z.string().trim().max(4000).optional(),
+      ownerAgentId: z.string().trim().min(2).max(40),
+      phaseOrder: z.number().int().min(1).max(20),
+      phaseLabel: z.string().trim().min(2).max(160),
+      priority: z.enum(["P1", "P2", "P3"]).optional(),
+      dependsOnKeys: z.array(z.string().trim().min(1).max(160)).max(20).optional(),
+      scheduledStartAt: z.string().trim().max(60).optional().nullable(),
+      dueAt: z.string().trim().max(60).optional().nullable(),
+      contactId: z.string().trim().max(160).optional().nullable(),
+      contactChannel: z.string().trim().max(160).optional().nullable(),
+      status: z.enum(["TODO", "IN_PROGRESS", "DONE"]).optional(),
+    })).min(1).max(50),
+  }),
+  z.object({
+    action: z.literal("complete_step"),
+    projectId: z.string().trim().min(3).max(120),
+    taskId: z.string().trim().min(3).max(160),
+    actor: z.string().trim().min(2).max(60).default("bridge-master"),
+    done: z.boolean().default(true),
+    evidenceNote: z.string().trim().max(1000).optional(),
+    overrideReason: z.string().trim().max(500).optional(),
+  }),
 ]);
 
 /** Master key: run the step sweep, reactivate a project, or open its one spend step. */
@@ -235,6 +312,32 @@ export async function POST(req: NextRequest) {
       await hydrateCompany();
       return NextResponse.json({ ok: true, result: await openProjectSpendStep(body) });
     }
+    if (body.action === "set_lifecycle") {
+      const result = await setProjectLifecycleStage(body.projectId, body.lifecycleStage, body.actor || "bridge-master", body.note);
+      return NextResponse.json({ ok: true, result });
+    }
+    if (body.action === "resolve_revision") {
+      const result = await resolveProjectRevision(body.projectId, body);
+      return NextResponse.json({ ok: true, result });
+    }
+    if (body.action === "upsert_contacts") {
+      const contacts = await upsertProjectContacts(body.projectId, body.contacts);
+      return NextResponse.json({ ok: true, contacts });
+    }
+    if (body.action === "configure_gates") {
+      const result = await configureProjectGates(body.projectId, { ...body, actor: "bridge-master" });
+      return NextResponse.json({ ok: true, result });
+    }
+    if (body.action === "complete_step") {
+      const result = await toggleProjectStep(body.projectId, {
+        taskId: body.taskId,
+        done: body.done,
+        actor: body.actor,
+        overrideReason: body.overrideReason,
+        evidenceNote: body.evidenceNote,
+      });
+      return NextResponse.json({ ok: true, result });
+    }
     const result = await runProjectSweep({ projectId: body.projectId, reactivate: body.action === "reactivate", actor: "bridge-master" });
     // The scheduled sweep also keeps one office KPI snapshot per day (week-over-week deltas).
     // Best effort: a failure here never changes the sweep's answer.
@@ -245,6 +348,9 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json({ ok: true, result });
   } catch (error) {
+    if (error instanceof GateLockedError) {
+      return NextResponse.json({ ok: false, code: error.code, error: error.message, gate: error.gate }, { status: 409 });
+    }
     const msg = error instanceof Error ? error.message : (error && typeof error === "object" && "message" in error ? String((error as { message?: unknown }).message) : "تعذر تنفيذ الإجراء.");
     return NextResponse.json({ ok: false, error: msg }, { status: 400 });
   }

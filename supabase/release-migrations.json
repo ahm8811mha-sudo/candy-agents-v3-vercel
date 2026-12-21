@@ -35,7 +35,8 @@
     "20261206001600_no_spend_approval_requires_owner_decision.sql",
     "20261219000100_correspondence_messages.sql",
     "20261219000200_policy_review_trail.sql",
-    "20261221000100_work_attachments.sql"
+    "20261221000100_work_attachments.sql",
+    "20261221000200_project_lifecycle_system.sql"
   ],
   "suites": [
     "supabase/tests/document_access_regression.sql",

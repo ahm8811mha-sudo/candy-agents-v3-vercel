@@ -39,7 +39,11 @@ export async function GET(req?: Request) {
   }
   return NextResponse.json({
     ok: true,
-    commands: commands.map((command) => ({ ...command, attachments: attachmentsByCommand.get(command.id) || [] })),
+    commands: commands.map((command) => {
+      const cmdAttachments = attachmentsByCommand.get(command.id) || [];
+      const linkedProjectId = cmdAttachments.find((a) => a.projectId)?.projectId || null;
+      return { ...command, projectId: linkedProjectId, attachments: cmdAttachments };
+    }),
   });
 }
 
