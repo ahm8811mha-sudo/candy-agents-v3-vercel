@@ -1537,7 +1537,7 @@ export async function createBridgeProject(input: CreateBridgeProjectInput, tenan
         name,
         request: description,
         status: "ACTIVE",
-        approval_status: null,
+        approval_status: "NOT_REQUIRED",
         budget: 0,
         approved_budget: 0,
         financial_snapshot: {
@@ -1551,7 +1551,6 @@ export async function createBridgeProject(input: CreateBridgeProjectInput, tenan
         risk_level: "LOW",
         strategic_direction: strategicDirection,
         created_at: now,
-        updated_at: now,
       })
       .select("id,project_number")
       .single();
