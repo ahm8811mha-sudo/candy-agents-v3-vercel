@@ -28,6 +28,9 @@ import {
   getChairmanCommand,
   publicCommandStatus,
   updateChairmanCommand,
+  trackChairmanCommand,
+  COMMAND_TRACKING_ACTIONS,
+  type CommandTrackingAction,
   type CommandUpdate,
 } from "./chairmanCommands";
 import { getSupabaseAdmin } from "../supabase";
@@ -82,6 +85,10 @@ const actionSchema = z.object({
   optionSet: z.array(z.object({ key: z.string().trim().min(1).max(20), label: z.string().trim().min(3).max(400), amountSAR: z.number().finite().nonnegative(), score: z.number().finite(), rationale: z.string().trim().max(800).optional() })).max(5).optional(),
   /** Rayyan's triage: the employee who owns the command. */
   assignee: z.string().trim().max(40).optional(),
+  /** handoff: the employee who holds the command from now on. */
+  to: z.string().trim().max(60).optional(),
+  /** set_eta: ISO timestamp of the expected completion. */
+  expectedCompletionAt: z.string().trim().max(40).optional(),
 });
 
 export function isBridgeAgent(agentId: string) {
@@ -390,6 +397,15 @@ export async function postBridgeAction(agentId: string, input: unknown) {
   const body = actionSchema.parse(input);
   if (body.kind === "command") {
     if (!body.commandId) throw new Error("يلزم معرّف الأمر.");
+    if ((COMMAND_TRACKING_ACTIONS as readonly string[]).includes(body.action)) {
+      const command = await trackChairmanCommand(agentId, body.commandId, {
+        action: body.action as CommandTrackingAction["action"],
+        note: body.note || body.evidence || "",
+        to: body.to || body.assignee,
+        expectedCompletionAt: body.expectedCompletionAt,
+      });
+      return { kind: "command" as const, command: publicCommandStatus(command) };
+    }
     const known = ["block", "close", "evidence", "reopen", "replan", "note", "assign"] as const;
     const action = (known as readonly string[]).includes(body.action) ? body.action as CommandUpdate["action"] : "progress";
     const update: CommandUpdate = {

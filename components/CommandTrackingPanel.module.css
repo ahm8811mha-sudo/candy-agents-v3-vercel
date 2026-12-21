@@ -1,0 +1,23 @@
+.panel{margin:10px 0 12px;padding:12px;border:1px solid var(--line,#d9dde3);border-radius:16px;background:color-mix(in srgb,var(--surface,#fff) 78%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);display:grid;gap:10px}
+.head{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ref{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:4px 12px;border-radius:999px;border:1px solid color-mix(in srgb,#2563eb 40%,transparent);background:color-mix(in srgb,#2563eb 10%,transparent);font-weight:700;font-size:14px;letter-spacing:.02em;cursor:pointer;color:inherit}
+.ref small{font-weight:500;opacity:.75}
+.copied{font-size:12px;opacity:.8}
+.grid{display:grid;grid-template-columns:1fr;gap:8px}
+@media (min-width:640px){.grid{grid-template-columns:1fr 1fr}}
+.cell{padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--surface,#fff) 60%,transparent);border:1px solid color-mix(in srgb,var(--line,#d9dde3) 70%,transparent);min-width:0}
+.cell dt,.label{display:block;font-size:12px;opacity:.72;margin:0 0 4px}
+.cell dd{margin:0;font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+.muted{opacity:.75;font-size:12.5px}
+.stage{display:inline-block;margin-inline-start:6px;padding:1px 8px;border-radius:999px;font-size:12px;background:color-mix(in srgb,#64748b 16%,transparent)}
+.overdue{color:#b91c1c;font-weight:700}
+.ontrack{color:#15803d;font-weight:700}
+.closed{opacity:.8;font-weight:700}
+.details summary{cursor:pointer;font-weight:600;font-size:13.5px;min-height:36px;display:flex;align-items:center}
+.list{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}
+.item{padding:8px 10px;border-radius:10px;border-inline-start:3px solid color-mix(in srgb,#2563eb 55%,transparent);background:color-mix(in srgb,var(--surface,#fff) 55%,transparent)}
+.item strong{display:block;font-size:13.5px}
+.item p{margin:4px 0 0;font-size:13px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
+.item small{display:block;margin-top:4px;font-size:12px;opacity:.72}
+.noteItem{border-inline-start-color:color-mix(in srgb,#0d9488 60%,transparent)}
+.empty{margin:6px 0 0;font-size:13px;opacity:.75}

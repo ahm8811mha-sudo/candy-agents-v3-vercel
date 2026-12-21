@@ -5,9 +5,11 @@ import ChairmanCommandComposer, { type IssuedCommand } from "./ChairmanCommandCo
 import Link from "next/link";
 import WorkAttachmentsPanel from "./WorkAttachmentsPanel";
 import type { WorkAttachmentMeta } from "@/lib/company/workAttachments";
+import CommandTrackingPanel, { type CommandTrackingView } from "./CommandTrackingPanel";
+import { matchesCommandSearch } from "@/lib/company/commandTracking";
 
 type Station = { id: string; title: string; ownerName: string; kind: string; status: string };
-type BoardCommand = IssuedCommand & {
+type BoardCommand = IssuedCommand & CommandTrackingView & {
   steps?: Station[];
   awaitingDecision?: boolean;
   priority?: string;
@@ -76,6 +78,7 @@ export default function ChairmanCommandBoard({ initialAssignee }: { initialAssig
   const [ready, setReady] = useState(false);
   const [currentId, setCurrentId] = useState("");
   const [filter, setFilter] = useState<string>("all");
+  const [query, setQuery] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -124,8 +127,10 @@ export default function ChairmanCommandBoard({ initialAssignee }: { initialAssig
     window.history.replaceState(null, "", `#${command.id}`);
   }
 
+  const visible = commands.filter((command) => matchesFilter(command, filter) && matchesCommandSearch(command, query));
+
   return (
-    <main className="workspace command-board">
+    <main className="workspace command-board" style={{ paddingBottom: "calc(7rem + env(safe-area-inset-bottom))" }}>
       <header className="workspace-heading">
         <div>
           <h1>الأوامر</h1>
@@ -140,14 +145,28 @@ export default function ChairmanCommandBoard({ initialAssignee }: { initialAssig
         })}
       </div> : null}
       {filter !== "all" ? <p className="ov-muted" role="status">تُعرض أوامر «{STATUS_FILTERS.find(([key]) => key === filter)?.[1]}» فقط ({commands.filter((command) => matchesFilter(command, filter)).length.toLocaleString("ar-SA-u-nu-latn")}). <button type="button" className="ov-btn is-quiet" onClick={() => setFilter("all")}>عرض الكل</button></p> : null}
+      {ready && commands.length ? <div style={{ marginTop: 12 }}>
+        <input
+          type="search"
+          className="ov-note"
+          aria-label="بحث برقم المعاملة"
+          placeholder="ابحث برقم المعاملة (مثال: ORV-CMD-003 أو ٣)"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          style={{ width: "100%", minHeight: 44 }}
+        />
+        {query.trim() ? <p className="ov-muted" role="status">نتائج البحث عن «{query.trim()}»: {visible.length.toLocaleString("ar-SA-u-nu-latn")}</p> : null}
+      </div> : null}
       {error ? <p className="order-feedback" role="alert">{error}</p> : null}
       {!ready ? <p className="workspace-empty" role="status">جارٍ قراءة الأوامر…</p> : null}
       {ready && commands.length === 0 ? <p className="workspace-empty">لا أوامر مسجّلة بعد.</p> : null}
       <div className="command-list">
-        {commands.filter((command) => matchesFilter(command, filter)).map((command) => (
+        {visible.map((command) => (
           <article id={command.id} key={command.id} className={command.id === currentId ? "command-card is-current" : "command-card"}>
+            {command.referenceNumber ? <p className="ov-muted" style={{ margin: "0 0 4px", fontWeight: 700 }} data-reference={command.referenceNumber}>معاملة <bdi>{command.referenceNumber}</bdi></p> : null}
             <h3>{command.subject}</h3>
             <div className="ov-actions">{command.priority ? <span className="ov-tag">{PRIORITY[command.priority] || command.priority}</span> : null}{command.sla ? <span className={"ov-tag" + (command.sla.overdue ? " is-red" : "")}>{command.sla.label}</span> : null}{command.dueAt ? <span className="ov-muted">الموعد: {fmt(command.dueAt)}</span> : null}</div>
+            <CommandTrackingPanel {...command} />
             {command.steps?.length ? <Stations steps={command.steps} /> : null}
             {command.awaitingDecision ? <DecisionButtons id={command.id} onDone={() => void load()} /> : null}
             <dl className="command-facts">
