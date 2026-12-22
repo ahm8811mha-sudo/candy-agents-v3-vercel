@@ -7,6 +7,6 @@ export const PUBLIC_PAGE_HEADER = "x-orvanta-public-page";
  * documents. Every other path keeps the owner gate.
  */
 export function shouldServePublicDocument(pathname: string, unlocked: boolean): boolean {
-  if (pathname === "/privacy" || pathname === "/terms") return true;
+  if (pathname === "/privacy" || pathname === "/terms" || pathname === "/store") return true;
   return pathname === "/" && !unlocked;
 }

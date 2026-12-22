@@ -275,14 +275,14 @@ export default function PublicSite() {
                   >
                     <span>{c.partner}</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => go("store")}
-                    className="inline-flex items-center gap-1.5 rounded-full px-4 py-3 text-sm font-semibold text-slate-700 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white cursor-pointer"
+                  <Link
+                    href="/store"
+                    className="inline-flex items-center gap-2 rounded-full border border-blue-500/30 bg-blue-600/10 px-5 py-3 text-sm font-bold text-blue-700 transition hover:bg-blue-600 hover:text-white dark:border-cyan-400/30 dark:bg-cyan-400/15 dark:text-cyan-200 dark:hover:bg-cyan-400 dark:hover:text-slate-950"
                   >
-                    <span>{c.hero.store}</span>
-                    <ArrowUpLeft size={15} />
-                  </button>
+                    <ShoppingBag size={15} aria-hidden />
+                    <span>{ar ? "تصفح المتجر" : "Browse Store"}</span>
+                    <ArrowUpLeft size={15} aria-hidden />
+                  </Link>
                 </div>
               </div>
 

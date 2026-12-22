@@ -49,6 +49,7 @@ const secondary = [
   ["/decisions-followup", "متابعة القرارات"],
   ["/departments", "أدوات الأقسام"],
   ["/company", "هيكل الشركة"],
+  ["/office/store", "إدارة المتجر والهوامش"],
   ["/sales", "المتجر والمبيعات"],
   ["/operations", "سجل العمليات"],
   ["/status", "حالة النظام"],

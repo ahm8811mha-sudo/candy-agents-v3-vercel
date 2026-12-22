@@ -7,6 +7,8 @@ describe("public OAuth pages", () => {
     expect(shouldServePublicDocument("/terms", false)).toBe(true);
     expect(shouldServePublicDocument("/privacy", true)).toBe(true);
     expect(shouldServePublicDocument("/terms", true)).toBe(true);
+    expect(shouldServePublicDocument("/store", false)).toBe(true);
+    expect(shouldServePublicDocument("/store", true)).toBe(true);
   });
 
   it("serves the home page only when the owner device is locked", () => {
