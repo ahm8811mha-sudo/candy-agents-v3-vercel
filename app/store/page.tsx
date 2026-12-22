@@ -13,10 +13,30 @@ import {
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "متجر أورفانتا",
+  title: { absolute: "موسم | مختارات الموسم" },
   description:
-    "تسوّق من متجر أورفانتا: تجهيزات وديكور رمضان وأدوات التقديم، مستلزمات الشتاء والكشتات والقهوة المحمولة، وحلول ذكية للبيت والسيارة.",
+    "موسم — مختارات الموسم: تجهيزات وديكور رمضان وأدوات التقديم، مستلزمات الشتاء والكشتات والقهوة المحمولة، وحلول عملية للبيت والسيارة، مع باقات توفير وتوصيل لجميع مناطق المملكة.",
+  applicationName: "موسم",
+  icons: {
+    icon: [{ url: "/store-icon.svg", type: "image/svg+xml" }],
+    shortcut: "/store-icon.svg",
+    apple: [{ url: "/store-icon.svg", type: "image/svg+xml" }],
+  },
+  appleWebApp: { capable: true, title: "موسم", statusBarStyle: "default" },
   robots: { index: true, follow: true },
+  openGraph: {
+    siteName: "موسم",
+    title: "موسم | مختارات الموسم",
+    description:
+      "مختارات موسمية للضيافة والبيت والكشتات، مع باقات توفير وتوصيل لجميع مناطق المملكة.",
+    images: [{ url: "/store-images/ramadan-04.jpg", width: 800, height: 800, alt: "موسم — مختارات الموسم" }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "موسم | مختارات الموسم",
+    description: "مختارات موسمية للضيافة والبيت والكشتات، مع باقات توفير.",
+    images: ["/store-images/ramadan-04.jpg"],
+  },
 };
 
 export default async function StorePage() {
