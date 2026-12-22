@@ -98,6 +98,8 @@ export default function OfficeDashboard({openPlan}:{openPlan?:()=>void}) {
         <a href="#office-stuck">طابور المتعثر</a>
         <a href="#office-projects">المشاريع وخطواتها</a>
         <Link href="/office?view=plan" onNavigate={event=>{if(openPlan){event.preventDefault();openPlan();}}}>غرف المكتب الحي</Link>
+        <Link href="/office/store" data-testid="office-store-admin-link">إدارة المتجر والهوامش</Link>
+        <Link href="/store" data-testid="office-storefront-link">واجهة المتجر للعملاء</Link>
       </nav>
       <div className={styles.queues}>
       {/* 2. Needs action */}
