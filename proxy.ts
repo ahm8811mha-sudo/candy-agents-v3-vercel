@@ -17,6 +17,9 @@ const PUBLIC_EXACT_PATHS = new Set([
   "/terms",
   "/api/owner-access",
   "/api/health",
+  "/store",
+  "/api/store/products",
+  "/api/store/orders",
   // Shopify calls this without the owner cookie; the route verifies Shopify's
   // HMAC signature itself, which is the correct authentication for a webhook.
   "/api/shopify/webhook",

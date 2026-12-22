@@ -37,7 +37,8 @@
     "20261219000200_policy_review_trail.sql",
     "20261221000100_work_attachments.sql",
     "20261221000200_project_lifecycle_system.sql",
-    "20261222000100_command_reference_numbers.sql"
+    "20261222000100_command_reference_numbers.sql",
+    "20261222203000_orvanta_store.sql"
   ],
   "suites": [
     "supabase/tests/document_access_regression.sql",
