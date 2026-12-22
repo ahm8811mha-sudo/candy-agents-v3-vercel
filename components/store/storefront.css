@@ -1,0 +1,51 @@
+/* Standalone retail storefront (موسم) — isolated from Orvanta corporate globals. */
+html:has(.mz-store),
+body:has(.mz-store) {
+  background: #faf8f5 !important;
+  color: #161513 !important;
+  color-scheme: light !important;
+}
+body:has(.mz-store)::before { display: none !important; }
+
+.mz-store {
+  --mz-bg: #faf8f5;
+  --mz-card: #ffffff;
+  --mz-line: #eae6df;
+  --mz-line-strong: #d9d3c8;
+  --mz-ink: #161513;
+  --mz-muted: #6f6a62;
+  --mz-bronze: #b57b3a;
+  --mz-bronze-dark: #94622a;
+  --mz-sand: #f3efe8;
+  color-scheme: light;
+  background: var(--mz-bg);
+  color: var(--mz-ink);
+  font-family: "Cairo", system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+.mz-store, .mz-store * { border-color: var(--mz-line); }
+.mz-store button, .mz-store input, .mz-store select, .mz-store textarea { font-family: inherit; }
+.mz-store input, .mz-store select, .mz-store textarea {
+  background: #fff !important;
+  color: #161513 !important;
+  color-scheme: light;
+}
+.mz-store input::placeholder, .mz-store textarea::placeholder { color: #a39d93; }
+.mz-store :focus-visible { outline: 2px solid var(--mz-bronze); outline-offset: 2px; }
+.mz-display { font-family: "Reem Kufi", "Cairo", sans-serif; }
+.mz-num { font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
+.mz-noscroll { scrollbar-width: none; -ms-overflow-style: none; }
+.mz-noscroll::-webkit-scrollbar { display: none; }
+.mz-clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+@keyframes mz-slide-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes mz-slide-in { from { transform: translateX(-100%); } to { transform: translateX(0); } }
+@keyframes mz-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes mz-pop { from { transform: translateY(12px) scale(.98); opacity: 0; } to { transform: none; opacity: 1; } }
+.mz-anim-sheet { animation: mz-slide-up .28s cubic-bezier(.2,.8,.2,1); }
+.mz-anim-drawer { animation: mz-slide-in .3s cubic-bezier(.2,.8,.2,1); }
+.mz-anim-fade { animation: mz-fade .2s ease-out; }
+.mz-anim-pop { animation: mz-pop .24s cubic-bezier(.2,.8,.2,1); }
+@media (min-width: 640px) { .mz-anim-sheet { animation: mz-pop .24s cubic-bezier(.2,.8,.2,1); } }
+@media (prefers-reduced-motion: reduce) {
+  .mz-anim-sheet, .mz-anim-drawer, .mz-anim-fade, .mz-anim-pop { animation: none; }
+}
