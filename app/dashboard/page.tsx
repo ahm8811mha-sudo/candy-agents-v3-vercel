@@ -216,6 +216,12 @@ export default function Dashboard() {
           </div>
         </header>
 
+        <nav aria-label="روابط سريعة" data-testid="dashboard-quick-links" style={{display:"flex",flexWrap:"wrap",gap:8,margin:"0 0 16px"}}>
+          <Link href="/office/store" data-testid="dashboard-store-admin-link" style={{display:"inline-flex",alignItems:"center",gap:6,padding:"9px 16px",borderRadius:999,background:"#0f172a",color:"#fff",fontSize:13,fontWeight:800,textDecoration:"none"}}>إدارة المتجر والهوامش</Link>
+          <Link href="/store" data-testid="dashboard-storefront-link" style={{display:"inline-flex",alignItems:"center",gap:6,padding:"9px 16px",borderRadius:999,border:"1px solid rgba(15,23,42,.18)",fontSize:13,fontWeight:700,textDecoration:"none"}}>واجهة المتجر للعملاء</Link>
+          <Link href="/projects" style={{display:"inline-flex",alignItems:"center",gap:6,padding:"9px 16px",borderRadius:999,border:"1px solid rgba(15,23,42,.18)",fontSize:13,fontWeight:700,textDecoration:"none"}}>المشاريع والتنفيذ</Link>
+        </nav>
+
         <section className="apple-metrics extended" aria-label="المؤشرات المالية">
           <Card title="صحة الشركة" value={`${data.commandCenter.healthScore}/100`} tone={data.commandCenter.healthScore >= 70 ? "green" : data.commandCenter.healthScore >= 45 ? "blue" : "red"} />
           <Card title="الإيرادات" value={currency.format(Number(data.financials.income) || 0)} tone="blue" />
