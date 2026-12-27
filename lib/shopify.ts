@@ -87,7 +87,7 @@ async function shopifyFetch<T>(path: string): Promise<T> {
 
 /** Write access requires the token AND an explicit opt-in flag. */
 export function isShopifyWriteConfigured(): boolean {
-  return isShopifyConfigured() && process.env.SHOPIFY_WRITE_ENABLED === "true";
+  return isShopifyConfigured() && (process.env.SHOPIFY_WRITE_ENABLED === "true" || process.env.SHOPIFY_WRITE_ENABLED === "1");
 }
 
 async function shopifyWrite<T>(path: string, method: "POST" | "PUT" | "DELETE", body?: unknown): Promise<T> {
