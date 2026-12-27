@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import {
   ExternalLink,
   Package,
@@ -108,14 +107,25 @@ export default function OwnerStoreDashboard() {
             <RefreshCw className={"h-3.5 w-3.5 " + (loading ? "animate-spin" : "")} />
             <span>تحديث</span>
           </button>
-          <Link
-            href="/store"
+          <a
+            href="https://dw0hc9-ru.myshopify.com"
             target="_blank"
+            rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 rounded-full bg-slate-950 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 dark:bg-white dark:text-slate-950"
           >
-            <span>فتح المتجر العام</span>
+            <span>فتح متجر شوبيفاي</span>
             <ExternalLink className="h-3.5 w-3.5" />
-          </Link>
+          </a>
+          <a
+            href="https://admin.shopify.com/store/dw0hc9-ru"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="office-store-shopify-admin-link"
+            className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-white/10 dark:text-slate-200"
+          >
+            <span>لوحة تحكم شوبيفاي</span>
+            <ExternalLink className="h-3.5 w-3.5" />
+          </a>
         </div>
       </div>
 
