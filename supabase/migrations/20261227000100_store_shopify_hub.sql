@@ -52,7 +52,7 @@ revoke all on table public.store_shopify_orders from anon, authenticated, public
 create table if not exists public.store_sync_log (
   id uuid primary key default gen_random_uuid(),
   kind text not null,
-  status text not null default 'ok',
+  outcome text not null default 'ok',
   message_ar text not null default '',
   details jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now()

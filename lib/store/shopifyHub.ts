@@ -369,7 +369,7 @@ export async function logSync(
   details: Record<string, unknown> = {}
 ) {
   try {
-    await db.from("store_sync_log").insert({ kind, status, message_ar: messageAr, details });
+    await db.from("store_sync_log").insert({ kind, outcome: status, message_ar: messageAr, details });
   } catch {
     // Log table optional until migration is applied.
   }
@@ -418,7 +418,7 @@ export async function loadSyncLog(db: SupabaseClient): Promise<SyncLogEntry[]> {
   return ((res.data || []) as Row[]).map((r) => ({
     id: str(r.id),
     kind: str(r.kind),
-    status: str(r.status),
+    status: str(r.outcome),
     messageAr: str(r.message_ar),
     createdAt: str(r.created_at),
   }));
