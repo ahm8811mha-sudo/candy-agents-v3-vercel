@@ -7,6 +7,8 @@ const nextConfig = {
   // Duplicate overview screens fold into the five screens (temporary redirects; pages kept).
   async redirects() {
     return [
+      // Owner decision (27 Dec 2026): the custom /store storefront is retired; Shopify is the sole official store.
+      { source: "/store", destination: "https://dw0hc9-ru.myshopify.com", permanent: false },
       { source: "/dashboard", destination: "/", permanent: false },
       { source: "/control-room", destination: "/office", permanent: false },
       { source: "/enterprise-os", destination: "/office", permanent: false },

@@ -275,14 +275,16 @@ export default function PublicSite() {
                   >
                     <span>{c.partner}</span>
                   </button>
-                  <Link
-                    href="/store"
+                  <a
+                    href="https://dw0hc9-ru.myshopify.com"
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="inline-flex items-center gap-2 rounded-full border border-blue-500/30 bg-blue-600/10 px-5 py-3 text-sm font-bold text-blue-700 transition hover:bg-blue-600 hover:text-white dark:border-cyan-400/30 dark:bg-cyan-400/15 dark:text-cyan-200 dark:hover:bg-cyan-400 dark:hover:text-slate-950"
                   >
                     <ShoppingBag size={15} aria-hidden />
                     <span>{ar ? "تصفح المتجر" : "Browse Store"}</span>
                     <ArrowUpLeft size={15} aria-hidden />
-                  </Link>
+                  </a>
                 </div>
               </div>
 

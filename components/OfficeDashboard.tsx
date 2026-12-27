@@ -99,7 +99,8 @@ export default function OfficeDashboard({openPlan}:{openPlan?:()=>void}) {
         <a href="#office-projects">المشاريع وخطواتها</a>
         <Link href="/office?view=plan" onNavigate={event=>{if(openPlan){event.preventDefault();openPlan();}}}>غرف المكتب الحي</Link>
         <Link href="/office/store" data-testid="office-store-admin-link">إدارة المتجر والهوامش</Link>
-        <Link href="/store" data-testid="office-storefront-link">واجهة المتجر للعملاء</Link>
+        <a href="https://dw0hc9-ru.myshopify.com" target="_blank" rel="noopener noreferrer" data-testid="office-storefront-link">واجهة المتجر للعملاء (شوبيفاي)</a>
+        <a href="https://admin.shopify.com/store/dw0hc9-ru" target="_blank" rel="noopener noreferrer" data-testid="office-shopify-admin-link">لوحة تحكم شوبيفاي</a>
       </nav>
       <div className={styles.queues}>
       {/* 2. Needs action */}
